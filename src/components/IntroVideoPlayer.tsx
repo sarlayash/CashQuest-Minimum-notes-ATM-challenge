@@ -28,9 +28,11 @@ import {
 import { getShareBaseUrl } from '../lib/progression';
 import { useLiveClock } from './LiveClock';
 import { QrCodeCanvas } from './QrCodeCanvas';
+import appLogoImg from '../assets/images/cashquest_app_logo_1797946951670.jpg';
+import heroVaultImg from '../assets/images/hero_atm_vault_1797945952689.jpg';
 
-const EMBLEM_IMAGE = '/src/assets/images/cashquest_app_logo_1797946951670.jpg';
-const VAULT_IMAGE = '/src/assets/images/hero_atm_vault_1797945952689.jpg';
+const EMBLEM_IMAGE = appLogoImg;
+const VAULT_IMAGE = heroVaultImg;
 
 function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; localProgress: number }) {
   const step = Math.floor(localProgress * 6);

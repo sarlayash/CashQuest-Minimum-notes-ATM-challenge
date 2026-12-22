@@ -7,6 +7,8 @@ import { FounderNote } from './FounderNote';
 import { IntroVideoPlayer } from './IntroVideoPlayer';
 import { LiveClock } from './LiveClock';
 import { QrCodeCanvas } from './QrCodeCanvas';
+import heroVaultImg from '../assets/images/hero_atm_vault_1797945952689.jpg';
+import appLogoImg from '../assets/images/cashquest_app_logo_1797946951670.jpg';
 
 interface HeroLandingProps {
   onNavigate: (view: AppView) => void;
@@ -16,8 +18,8 @@ interface HeroLandingProps {
   xp: number;
 }
 
-const HERO_IMAGE = '/src/assets/images/hero_atm_vault_1797945952689.jpg';
-const EMBLEM_IMAGE = '/src/assets/images/cashquest_app_logo_1797946951670.jpg';
+const HERO_IMAGE = heroVaultImg;
+const EMBLEM_IMAGE = appLogoImg;
 
 export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, xp }: HeroLandingProps) {
   const [copiedUrl, setCopiedUrl] = useState(false);

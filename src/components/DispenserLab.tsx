@@ -12,6 +12,7 @@ import {
   type CodeLanguage,
   type TestCaseDefinition,
 } from '../lib/codeSolutions';
+import noteTextureImg from '../assets/images/note_texture_abstract_1797945958172.jpg';
 
 interface DispenserLabProps {
   onLanguageViewed: (lang: CodeLanguage) => void;
@@ -27,7 +28,7 @@ const SAMPLES = [
   { label: 'Max Edge', value: '1000000', note: '500 notes' },
 ];
 
-const TEXTURE_IMG = '/src/assets/images/note_texture_abstract_1797945958172.jpg';
+const TEXTURE_IMG = noteTextureImg;
 
 export function DispenserLab({ onLanguageViewed, onAllTestsPassed }: DispenserLabProps) {
   const [activeTab, setActiveTab] = useState<LabTab>('problem');

@@ -35,6 +35,7 @@ import {
 } from '../types/game';
 import { BanknoteCard } from './BanknoteCard';
 import { QrCodeCanvas } from './QrCodeCanvas';
+import arenaBgImg from '../assets/images/duel_arena_backdrop_1797945956060.jpg';
 
 interface MultiplayerArenaProps {
   user: User | null;
@@ -51,7 +52,7 @@ interface MultiplayerArenaProps {
   }) => Promise<void>;
 }
 
-const ARENA_BG = '/src/assets/images/duel_arena_backdrop_1797945956060.jpg';
+const ARENA_BG = arenaBgImg;
 
 const PLAYER_ACCENTS = [
   'border-emerald-400/40 bg-emerald-500/[0.08] text-emerald-300',

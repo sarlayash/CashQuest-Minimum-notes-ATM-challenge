@@ -24,7 +24,7 @@ import {
   getShareBaseUrl,
   type MergedStats,
 } from '../lib/progression';
-import { CashQuestLogo } from './CashQuestLogo';
+import { CashQuestLogo, CASHQUEST_LOGO_URL } from './CashQuestLogo';
 import { QrCodeCanvas } from './QrCodeCanvas';
 
 interface AwardsPanelProps {
@@ -303,7 +303,7 @@ export function AwardsPanel({
         <div className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6">
           <div className="rounded-3xl border border-emerald-400/30 bg-gradient-to-br from-[#071018] via-[#0B1724] to-[#061511] p-6 sm:p-10 relative overflow-hidden">
             <img
-              src="/src/assets/images/cashquest_app_logo_1797946951670.jpg"
+              src={CASHQUEST_LOGO_URL}
               alt=""
               aria-hidden="true"
               className="pointer-events-none absolute right-6 top-6 w-72 h-72 object-cover opacity-[0.06] rounded-3xl"

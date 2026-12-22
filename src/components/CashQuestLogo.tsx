@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import logoImg from '../assets/images/cashquest_app_logo_1797946951670.jpg';
 
-export const CASHQUEST_LOGO_URL = '/src/assets/images/cashquest_app_logo_1797946951670.jpg';
+export const CASHQUEST_LOGO_URL = logoImg;
 
 interface CashQuestLogoProps {
   size?: number;
