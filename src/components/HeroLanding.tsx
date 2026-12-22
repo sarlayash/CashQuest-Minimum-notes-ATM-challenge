@@ -1,7 +1,24 @@
 import { useState } from 'react';
-import { ArrowRight, Calculator, Check, Copy, Play, PlayCircle, Smartphone, Trophy, Users } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  Calculator,
+  Check,
+  CheckCircle2,
+  Compass,
+  Copy,
+  Play,
+  PlayCircle,
+  Smartphone,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { formatCurrency } from '../lib/atmLogic';
-import { getShareBaseUrl } from '../lib/progression';
+import {
+  getNextIncompleteStep,
+  getShareBaseUrl,
+  type CompletionGateStatus,
+} from '../lib/progression';
 import { DENOMINATIONS, type AppView } from '../types/game';
 import type { LabTab } from './DispenserLab';
 import { FounderNote } from './FounderNote';
@@ -14,6 +31,7 @@ import appLogoImg from '../assets/images/cashquest_app_logo_1797946951670.jpg';
 interface HeroLandingProps {
   onNavigate: (view: AppView) => void;
   onOpenLearnTab?: (tab: LabTab) => void;
+  completionGate: CompletionGateStatus;
   bestSoloScore: number;
   matchesPlayed: number;
   level: number;
@@ -26,6 +44,7 @@ const EMBLEM_IMAGE = appLogoImg;
 export function HeroLanding({
   onNavigate,
   onOpenLearnTab,
+  completionGate,
   bestSoloScore,
   matchesPlayed,
   level,
@@ -33,6 +52,10 @@ export function HeroLanding({
 }: HeroLandingProps) {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const playUrl = getShareBaseUrl();
+  const nextStep = getNextIncompleteStep(completionGate);
+  const progressPct = Math.round(
+    (completionGate.completedCount / Math.max(1, completionGate.totalRequired)) * 100,
+  );
 
   const handleCopyPlayUrl = async () => {
     try {
@@ -178,6 +201,64 @@ export function HeroLanding({
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Guided Continue Journey Stepper */}
+      <section className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 border border-emerald-400/20">
+        <div className="space-y-2.5 flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+              {completionGate.allComplete ? (
+                <CheckCircle2 className="w-4 h-4" />
+              ) : (
+                <Compass className="w-4 h-4" />
+              )}
+              {completionGate.allComplete ? 'Journey Complete' : 'Continue Your Journey'}
+            </span>
+            <span className="font-mono text-xs text-slate-400 tabular-nums">
+              {completionGate.completedCount}/{completionGate.totalRequired} required completed · Mock Score:{' '}
+              {completionGate.mockTotalScore}/{completionGate.mockMaxScore}
+            </span>
+          </div>
+          <div className="space-y-1">
+            <h2 className="font-display text-lg sm:text-xl font-semibold text-white">
+              {completionGate.allComplete
+                ? 'Your Badge, Certificate & LOR downloads are ready!'
+                : `Next step (${nextStep.stepNumber}/${nextStep.totalSteps}): ${nextStep.label}`}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400">{nextStep.subtitle}</p>
+          </div>
+          <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden max-w-xl">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {completionGate.allComplete ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('leaderboard')}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm hover:bg-emerald-400 transition-colors min-h-[46px] cursor-pointer"
+            >
+              <Award className="w-4 h-4" />
+              Download Certificate &amp; LOR
+            </button>
+          ) : (
+            onOpenLearnTab && (
+              <button
+                type="button"
+                onClick={() => onOpenLearnTab(nextStep.tab)}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm hover:bg-emerald-400 transition-colors min-h-[46px] cursor-pointer"
+              >
+                Resume: {nextStep.label}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )
+          )}
         </div>
       </section>
 

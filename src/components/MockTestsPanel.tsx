@@ -38,12 +38,13 @@ export function MockTestsPanel({ mockScores, onMockScoreUpdate }: MockTestsPanel
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
+    if (onMockScoreUpdate) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(scores));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(localScores));
     } catch {
       // ignore storage errors
     }
-  }, [scores]);
+  }, [localScores, onMockScoreUpdate]);
 
   const startTest = (test: MockTest) => {
     setActiveTest(test);

@@ -12,7 +12,6 @@ import {
   doc,
   documentId,
   getDoc,
-  getDocFromServer,
   getDocs,
   getFirestore,
   increment,
@@ -24,6 +23,7 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
+import type { CloudLearningProgress } from './progression';
 import type {
   Difficulty,
   LeaderboardEntry,
@@ -101,18 +101,6 @@ export function handleFirestoreError(
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
-
-export async function testConnection(): Promise<void> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-void testConnection();
 
 export function sanitizeDisplayName(raw: string | null | undefined): string {
   const trimmed = (raw ?? 'Player').trim().replace(/\s+/g, ' ');
@@ -393,5 +381,103 @@ export async function fetchUserMatchHistory(uid: string): Promise<MatchRecord[]>
       }
     }
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveUserLearningProgress(
+  uid: string,
+  progress: CloudLearningProgress,
+): Promise<void> {
+  if (!uid) return;
+  try {
+    await setDoc(
+      doc(db, 'users', uid),
+      {
+        learningProgress: {
+          completedSections: progress.completedSections,
+          languagesViewed: progress.languagesViewed,
+          testsPassedAll: progress.testsPassedAll,
+          testsRunCount: progress.testsRunCount,
+          mockScores: progress.mockScores,
+          certRecipientName: progress.certRecipientName ?? '',
+        },
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  } catch {
+    // Best-effort sync; local progress remains intact if offline or rules aren't deployed yet.
+  }
+}
+
+export async function fetchUserLearningProgress(
+  uid: string,
+): Promise<Partial<CloudLearningProgress> | null> {
+  if (!uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as { learningProgress?: Partial<CloudLearningProgress> };
+    return data.learningProgress ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export interface CloudCertificateRecord {
+  id: string;
+  ownerUid: string;
+  name: string;
+  level: number;
+  levelTitle: string;
+  xp: number;
+  optimalClears: number;
+  badgesUnlocked: number;
+  mockScores: number[];
+  mockTotalScore: number;
+  mockMaxScore: number;
+  issuedOn: string;
+  sig: string;
+}
+
+export async function registerCertificateRecord(record: CloudCertificateRecord): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, 'certificates', record.id),
+      {
+        id: record.id,
+        ownerUid: record.ownerUid,
+        name: record.name.slice(0, 48),
+        level: record.level,
+        levelTitle: record.levelTitle,
+        xp: record.xp,
+        optimalClears: record.optimalClears,
+        badgesUnlocked: record.badgesUnlocked,
+        mockScores: record.mockScores,
+        mockTotalScore: record.mockTotalScore,
+        mockMaxScore: record.mockMaxScore,
+        issuedOn: record.issuedOn,
+        sig: record.sig,
+        issuedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyCertificateInCloud(
+  certId: string,
+): Promise<CloudCertificateRecord | null> {
+  const cleanId = certId.trim();
+  if (!cleanId) return null;
+  try {
+    const snap = await getDoc(doc(db, 'certificates', cleanId));
+    if (!snap.exists()) return null;
+    return snap.data() as CloudCertificateRecord;
+  } catch {
+    return null;
   }
 }

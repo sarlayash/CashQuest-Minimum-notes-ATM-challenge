@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   LogOut,
   Play,
   RotateCcw,
@@ -108,8 +109,22 @@ export function MultiplayerArena({
     }
   }, []);
 
-  // WebSocket lifecycle with auto-reconnect
+  const isStaticHost = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hostname.endsWith('github.io');
+  }, []);
+  const liveMultiplayerUrl = useMemo(() => {
+    const base = 'https://ais-pre-hmbittwi5woz3ji6fmfue7-252756721792.asia-east1.run.app';
+    return initialRoomCode ? `${base}/?room=${encodeURIComponent(initialRoomCode)}` : base;
+  }, [initialRoomCode]);
+  const [wsRetries, setWsRetries] = useState(0);
+
+  // WebSocket lifecycle with auto-reconnect (skipped on static hosts like GitHub Pages)
   useEffect(() => {
+    if (isStaticHost) {
+      setWsStatus('disconnected');
+      return;
+    }
     let unmounted = false;
 
     const connect = () => {
@@ -183,7 +198,8 @@ export function MultiplayerArena({
       ws.onclose = () => {
         if (unmounted) return;
         setWsStatus('disconnected');
-        reconnectTimerRef.current = window.setTimeout(connect, 2200);
+        setWsRetries((prev) => prev + 1);
+        reconnectTimerRef.current = window.setTimeout(connect, 2600);
       };
 
       ws.onerror = () => {
@@ -200,7 +216,7 @@ export function MultiplayerArena({
       }
       socketRef.current?.close();
     };
-  }, []);
+  }, [isStaticHost]);
 
   // Round countdown clock sync
   useEffect(() => {
@@ -447,6 +463,33 @@ export function MultiplayerArena({
             </div>
           </div>
         </section>
+
+        {(isStaticHost || (wsStatus === 'disconnected' && wsRetries >= 2)) && (
+          <div className="rounded-2xl p-4 sm:p-5 bg-amber-950/35 border border-amber-400/35 text-sm text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="font-semibold text-amber-200 inline-flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {isStaticHost
+                  ? 'Live Multiplayer requires the CashQuest game server'
+                  : 'Multiplayer server is currently unreachable'}
+              </p>
+              <p className="text-xs sm:text-sm text-amber-100/80 leading-relaxed">
+                {isStaticHost
+                  ? 'Static GitHub Pages hosting cannot run real-time WebSockets. Solo play, ATM Simulator, Mock Tests, and Certificates work here — open the live arena below for 1v1 duels.'
+                  : 'If you are on a static mirror or offline, open the hosted CashQuest arena below for real-time 1v1 duels.'}
+              </p>
+            </div>
+            <a
+              href={liveMultiplayerUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm hover:bg-amber-300 transition-colors shrink-0 min-h-[42px]"
+            >
+              Open Live Arena
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="rounded-2xl p-4 bg-rose-950/50 border border-rose-400/35 text-sm text-rose-200 flex items-center gap-2.5">

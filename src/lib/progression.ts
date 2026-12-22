@@ -177,6 +177,117 @@ export function evaluateCompletionGate(local: LocalProgress): CompletionGateStat
   };
 }
 
+export interface CloudLearningProgress {
+  completedSections: RequiredSectionId[];
+  languagesViewed: string[];
+  testsPassedAll: boolean;
+  testsRunCount: number;
+  mockScores: Record<string, MockScoreEntry>;
+  certRecipientName?: string;
+}
+
+export function extractCloudLearningProgress(local: LocalProgress): CloudLearningProgress {
+  return {
+    completedSections: Array.from(new Set(local.completedSections)),
+    languagesViewed: Array.from(new Set(local.languagesViewed)),
+    testsPassedAll: local.testsPassedAll,
+    testsRunCount: local.testsRunCount,
+    mockScores: local.mockScores,
+    certRecipientName: local.certRecipientName,
+  };
+}
+
+export function mergeLocalAndCloudProgress(
+  local: LocalProgress,
+  cloud: Partial<CloudLearningProgress> | null | undefined,
+): LocalProgress {
+  if (!cloud) return local;
+  const completedSet = new Set<RequiredSectionId>(local.completedSections);
+  if (Array.isArray(cloud.completedSections)) {
+    for (const id of cloud.completedSections) {
+      if (typeof id === 'string' && VALID_SECTION_IDS.has(id)) {
+        completedSet.add(id as RequiredSectionId);
+      }
+    }
+  }
+
+  const langsSet = new Set<string>(local.languagesViewed);
+  if (Array.isArray(cloud.languagesViewed)) {
+    for (const lang of cloud.languagesViewed) {
+      if (typeof lang === 'string') langsSet.add(lang);
+    }
+  }
+
+  const mergedMocks: Record<string, MockScoreEntry> = { ...local.mockScores };
+  if (cloud.mockScores && typeof cloud.mockScores === 'object') {
+    for (const [id, entry] of Object.entries(cloud.mockScores)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const cur = mergedMocks[id];
+      const best = Math.max(cur?.best ?? 0, Math.min(10, Math.max(0, Number(entry.best) || 0)));
+      const total = Math.max(cur?.total ?? 10, Math.max(1, Number(entry.total) || 10));
+      const attempts = Math.max(cur?.attempts ?? 0, Math.max(0, Number(entry.attempts) || 0));
+      mergedMocks[id] = { best, total, attempts };
+    }
+  }
+
+  return {
+    ...local,
+    completedSections: Array.from(completedSet),
+    languagesViewed: Array.from(langsSet),
+    testsPassedAll: local.testsPassedAll || Boolean(cloud.testsPassedAll),
+    testsRunCount: Math.max(local.testsRunCount, Math.max(0, Number(cloud.testsRunCount) || 0)),
+    mockScores: mergedMocks,
+    certRecipientName: local.certRecipientName.trim()
+      ? local.certRecipientName
+      : typeof cloud.certRecipientName === 'string'
+        ? cloud.certRecipientName.slice(0, 48)
+        : '',
+  };
+}
+
+export interface NextJourneyStep {
+  kind: 'section' | 'mocktests' | 'complete';
+  tab: RequiredSectionId | 'mocktests';
+  label: string;
+  subtitle: string;
+  stepNumber: number;
+  totalSteps: number;
+}
+
+export function getNextIncompleteStep(gate: CompletionGateStatus): NextJourneyStep {
+  const firstSectionIdx = gate.sections.findIndex((s) => !s.completed);
+  if (firstSectionIdx >= 0) {
+    const target = gate.sections[firstSectionIdx];
+    return {
+      kind: 'section',
+      tab: target.id,
+      label: target.label,
+      subtitle: 'Complete this required module and mark it done.',
+      stepNumber: gate.completedCount + 1,
+      totalSteps: gate.totalRequired,
+    };
+  }
+  const firstMock = gate.mocks.find((m) => !m.completed);
+  if (firstMock) {
+    return {
+      kind: 'mocktests',
+      tab: 'mocktests',
+      label: firstMock.label,
+      subtitle: 'Submit all 10 MCQs to record your score on your Certificate & LOR.',
+      stepNumber: gate.completedCount + 1,
+      totalSteps: gate.totalRequired,
+    };
+  }
+  return {
+    kind: 'complete',
+    tab: 'mocktests',
+    label: 'All 13 Requirements Complete',
+    subtitle: 'Your verified Badge, Certificate & LOR PNG downloads are unlocked.',
+    stepNumber: gate.totalRequired,
+    totalSteps: gate.totalRequired,
+  };
+}
+
 export interface MergedStats {
   totalScore: number;
   matchesPlayed: number;
@@ -368,6 +479,9 @@ export interface CertificateData {
   xp: number;
   optimalClears: number;
   badgesUnlocked: number;
+  mockScores: number[];
+  mockTotalScore: number;
+  mockMaxScore: number;
   issuedOn: string;
   sig: string;
   verifyUrl: string;
@@ -379,10 +493,18 @@ export function buildCertificate(
   badgesUnlocked: number,
   baseUrl: string,
   issuedOn?: string,
+  mockScoresList?: number[],
 ): CertificateData {
   const safeName = (name.trim() || 'CashQuest Challenger').slice(0, 48);
   const dateStr = issuedOn ?? new Date().toISOString().slice(0, 10);
-  const core = `${safeName}|${stats.level}|${stats.xp}|${stats.optimalClears}|${badgesUnlocked}|${dateStr}|KAPIL`;
+  const mockScores =
+    mockScoresList && mockScoresList.length === 5
+      ? mockScoresList.map((s) => Math.max(0, Math.min(10, Math.round(s))))
+      : [0, 0, 0, 0, 0];
+  const mockTotalScore = mockScores.reduce((sum, s) => sum + s, 0);
+  const msParam = mockScores.join(',');
+
+  const core = `${safeName}|${stats.level}|${stats.xp}|${stats.optimalClears}|${badgesUnlocked}|${msParam}|${dateStr}|KAPIL`;
   const sig = computeCertChecksum(core);
   const id = `CQ-${stats.level}${sig}`;
 
@@ -393,6 +515,7 @@ export function buildCertificate(
     xp: String(stats.xp),
     opt: String(stats.optimalClears),
     bdg: String(badgesUnlocked),
+    ms: msParam,
     dt: dateStr,
     sig,
   });
@@ -406,6 +529,9 @@ export function buildCertificate(
     xp: stats.xp,
     optimalClears: stats.optimalClears,
     badgesUnlocked,
+    mockScores,
+    mockTotalScore,
+    mockMaxScore: 50,
     issuedOn: dateStr,
     sig,
     verifyUrl: `${cleanBase}/?${params.toString()}`,
@@ -420,6 +546,8 @@ export interface ParsedVerification {
   xp: number;
   optimalClears: number;
   badgesUnlocked: number;
+  mockScores: number[] | null;
+  mockTotalScore: number | null;
   issuedOn: string;
   sig: string;
   valid: boolean;
@@ -437,9 +565,23 @@ export function parseVerifyParams(search: string): ParsedVerification | null {
   const badgesUnlocked = Math.max(0, Number(params.get('bdg')) || 0);
   const issuedOn = (params.get('dt') ?? '').slice(0, 10);
   const sig = (params.get('sig') ?? '').toUpperCase();
+  const rawMs = params.get('ms');
 
-  const expectedCore = `${name}|${level}|${xp}|${optimalClears}|${badgesUnlocked}|${issuedOn}|KAPIL`;
-  const expectedSig = computeCertChecksum(expectedCore);
+  let mockScores: number[] | null = null;
+  let mockTotalScore: number | null = null;
+  if (rawMs) {
+    const parts = rawMs.split(',').map((p) => Math.max(0, Math.min(10, Math.round(Number(p) || 0))));
+    if (parts.length === 5) {
+      mockScores = parts;
+      mockTotalScore = parts.reduce((sum, s) => sum + s, 0);
+    }
+  }
+
+  // Validate new format (with mock scores) or legacy format (without mock scores)
+  const expectedCoreV2 = rawMs
+    ? `${name}|${level}|${xp}|${optimalClears}|${badgesUnlocked}|${rawMs}|${issuedOn}|KAPIL`
+    : `${name}|${level}|${xp}|${optimalClears}|${badgesUnlocked}|${issuedOn}|KAPIL`;
+  const expectedSig = computeCertChecksum(expectedCoreV2);
   const expectedId = `CQ-${level}${expectedSig}`;
   const valid = sig === expectedSig && id === expectedId;
   const tier = LEVEL_TIERS.find((t) => t.level === level) ?? LEVEL_TIERS[0];
@@ -452,6 +594,8 @@ export function parseVerifyParams(search: string): ParsedVerification | null {
     xp,
     optimalClears,
     badgesUnlocked,
+    mockScores,
+    mockTotalScore,
     issuedOn,
     sig,
     valid,

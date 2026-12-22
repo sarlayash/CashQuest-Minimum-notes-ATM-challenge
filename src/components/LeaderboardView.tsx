@@ -140,6 +140,7 @@ export function LeaderboardView({
 
       {section === 'awards' ? (
         <AwardsPanel
+          user={user}
           stats={stats}
           completionGate={completionGate}
           recipientName={recipientName}

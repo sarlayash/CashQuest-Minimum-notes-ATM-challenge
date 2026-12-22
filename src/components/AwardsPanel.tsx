@@ -26,11 +26,14 @@ import {
   type CompletionGateStatus,
   type MergedStats,
 } from '../lib/progression';
+import type { User } from 'firebase/auth';
+import { registerCertificateRecord } from '../lib/firebase';
 import { CashQuestLogo, CASHQUEST_LOGO_URL } from './CashQuestLogo';
 import type { LabTab } from './DispenserLab';
 import { QrCodeCanvas } from './QrCodeCanvas';
 
 interface AwardsPanelProps {
+  user: User | null;
   stats: MergedStats;
   completionGate: CompletionGateStatus;
   recipientName: string;
@@ -47,6 +50,7 @@ const TIER_STYLES = {
 };
 
 export function AwardsPanel({
+  user,
   stats,
   completionGate,
   recipientName,
@@ -66,14 +70,27 @@ export function AwardsPanel({
   const badges = useMemo(() => evaluateBadges(stats), [stats]);
   const unlockedCount = badges.filter((b) => b.unlocked).length;
 
-  const cert = useMemo(
-    () => buildCertificate(recipientName, stats, unlockedCount, getShareBaseUrl()),
-    [recipientName, stats, unlockedCount],
-  );
-
   const realMockRows = useMemo(
     () => completionGate.mocks.map((m) => ({ label: m.label, score: m.score, total: m.total })),
     [completionGate.mocks],
+  );
+
+  const realMockScoresList = useMemo(
+    () => completionGate.mocks.map((m) => m.score),
+    [completionGate.mocks],
+  );
+
+  const cert = useMemo(
+    () =>
+      buildCertificate(
+        recipientName,
+        stats,
+        unlockedCount,
+        getShareBaseUrl(),
+        undefined,
+        realMockScoresList,
+      ),
+    [realMockScoresList, recipientName, stats, unlockedCount],
   );
 
   const demoMockRows = useMemo(
@@ -185,10 +202,30 @@ export function AwardsPanel({
     }
   };
 
+  const syncCertificateToCloud = async () => {
+    if (!user || !downloadsUnlocked) return;
+    await registerCertificateRecord({
+      id: cert.id,
+      ownerUid: user.uid,
+      name: cert.name,
+      level: cert.level,
+      levelTitle: cert.levelTitle,
+      xp: cert.xp,
+      optimalClears: cert.optimalClears,
+      badgesUnlocked: cert.badgesUnlocked,
+      mockScores: cert.mockScores,
+      mockTotalScore: cert.mockTotalScore,
+      mockMaxScore: cert.mockMaxScore,
+      issuedOn: cert.issuedOn,
+      sig: cert.sig,
+    });
+  };
+
   const handleExportCert = async () => {
     if (!downloadsUnlocked) return;
     setBusyId('certificate');
     try {
+      void syncCertificateToCloud();
       await downloadCertificatePng(cert, badges.length, false, realMockRows);
     } finally {
       setBusyId(null);
@@ -199,6 +236,7 @@ export function AwardsPanel({
     if (!downloadsUnlocked) return;
     setBusyId('lor');
     try {
+      void syncCertificateToCloud();
       await downloadLorPng(lorData, false);
     } finally {
       setBusyId(null);

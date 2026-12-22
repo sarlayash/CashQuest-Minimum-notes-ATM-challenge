@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AuthModal } from './components/AuthModal';
 import { DispenserLab, type LabTab } from './components/DispenserLab';
@@ -8,21 +8,26 @@ import { LeaderboardView } from './components/LeaderboardView';
 import { LiveClock } from './components/LiveClock';
 import { MultiplayerArena } from './components/MultiplayerArena';
 import { Navbar } from './components/Navbar';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { SoloArena } from './components/SoloArena';
 import { VerifyCertificateView } from './components/VerifyCertificateView';
 import type { CodeLanguage } from './lib/codeSolutions';
 import {
   auth,
   ensureUserProfile,
+  fetchUserLearningProgress,
   fetchUserProfile,
   formatAuthError,
   recordMatchResult,
+  saveUserLearningProgress,
   signOutUser,
 } from './lib/firebase';
 import {
   computeMergedStats,
   evaluateCompletionGate,
+  extractCloudLearningProgress,
   loadLocalProgress,
+  mergeLocalAndCloudProgress,
   parseVerifyParams,
   saveLocalProgress,
   type LocalProgress,
@@ -82,6 +87,8 @@ export default function App() {
     return 'CashQuest Challenger';
   }, [localProgress.certRecipientName, user?.displayName]);
 
+  const cloudHydratedUidRef = useRef<string | null>(null);
+
   const updateLocalProgress = useCallback((updater: (prev: LocalProgress) => LocalProgress) => {
     setLocalProgress((prev) => {
       const next = updater(prev);
@@ -89,6 +96,29 @@ export default function App() {
       return next;
     });
   }, []);
+
+  // Merge cloud learning progress (completed sections + 5 mock test scores) when signed in
+  const hydrateCloudProgress = useCallback(async (uid: string) => {
+    if (cloudHydratedUidRef.current === uid) return;
+    const cloud = await fetchUserLearningProgress(uid);
+    cloudHydratedUidRef.current = uid;
+    if (cloud) {
+      setLocalProgress((prev) => {
+        const merged = mergeLocalAndCloudProgress(prev, cloud);
+        saveLocalProgress(merged);
+        return merged;
+      });
+    }
+  }, []);
+
+  // Debounced background sync of learning progress to Firestore when signed in
+  useEffect(() => {
+    if (!user?.uid || cloudHydratedUidRef.current !== user.uid) return;
+    const timer = window.setTimeout(() => {
+      void saveUserLearningProgress(user.uid, extractCloudLearningProgress(localProgress));
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [localProgress, user?.uid]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -102,12 +132,14 @@ export default function App() {
         } catch {
           setProfile(null);
         }
+        await hydrateCloudProgress(nextUser.uid);
       } else {
+        cloudHydratedUidRef.current = null;
         setProfile(null);
       }
     });
     return unsubscribe;
-  }, []);
+  }, [hydrateCloudProgress]);
 
   const openAuthModal = useCallback(() => {
     setAuthError(null);
@@ -124,7 +156,8 @@ export default function App() {
     } catch {
       setProfile(null);
     }
-  }, []);
+    await hydrateCloudProgress(signedInUser.uid);
+  }, [hydrateCloudProgress]);
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -323,6 +356,7 @@ export default function App() {
                       setInitialLabTab(tab);
                       setActiveView('dispenser');
                     }}
+                    completionGate={completionGate}
                     bestSoloScore={stats.totalScore}
                     matchesPlayed={stats.matchesPlayed}
                     level={stats.level}
@@ -398,6 +432,7 @@ export default function App() {
           onClose={() => setAuthModalOpen(false)}
           onAuthenticated={(signedInUser) => void handleAuthenticated(signedInUser)}
         />
+        <OfflineIndicator />
       </div>
     </ErrorBoundary>
   );

@@ -2,6 +2,7 @@ import { BarChart3, Calculator, Home, Play, Users, Volume2, VolumeX } from 'luci
 import type { User } from 'firebase/auth';
 import type { AppView } from '../types/game';
 import { CashQuestLogo } from './CashQuestLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   activeView: AppView;
@@ -69,8 +70,9 @@ export function Navbar({
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action (mobile mute lives inside toolbar below) */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Primary actions (install button + account/sign-in) */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={onToggleMute}
