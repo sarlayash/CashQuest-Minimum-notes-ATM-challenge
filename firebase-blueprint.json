@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private aggregate game statistics for an authenticated CashQuest player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Public display name shown in game UI."
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional HTTPS avatar URL or null."
+        },
+        "totalScore": {
+          "type": "number",
+          "description": "Cumulative score across recorded matches."
+        },
+        "matchesPlayed": {
+          "type": "number",
+          "description": "Total completed matches."
+        },
+        "optimalClears": {
+          "type": "number",
+          "description": "Total optimal minimum-notes rounds cleared."
+        },
+        "bestStreak": {
+          "type": "number",
+          "description": "Longest consecutive optimal streak."
+        },
+        "duelWins": {
+          "type": "number",
+          "description": "Total 1v1 duel victories."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "photoUrl",
+        "totalScore",
+        "matchesPlayed",
+        "optimalClears",
+        "bestStreak",
+        "duelWins",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable completed solo or duel match summary owned by a single player.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["solo_sprint", "solo_streak", "multiplayer_duel"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["standard", "vault", "central"]
+        },
+        "score": {
+          "type": "number"
+        },
+        "roundsCleared": {
+          "type": "number"
+        },
+        "optimalRounds": {
+          "type": "number"
+        },
+        "bestStreak": {
+          "type": "number"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["completed", "victory", "defeat", "draw"]
+        },
+        "opponentName": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "mode",
+        "difficulty",
+        "score",
+        "roundsCleared",
+        "optimalRounds",
+        "bestStreak",
+        "outcome",
+        "opponentName",
+        "createdAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public personal-best ranking entry per player per game mode.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["solo_sprint", "solo_streak", "multiplayer_duel"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["standard", "vault", "central"]
+        },
+        "score": {
+          "type": "number"
+        },
+        "bestStreak": {
+          "type": "number"
+        },
+        "optimalRate": {
+          "type": "number"
+        },
+        "roundsCleared": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "photoUrl",
+        "mode",
+        "difficulty",
+        "score",
+        "bestStreak",
+        "optimalRate",
+        "roundsCleared",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player aggregate stats document owned strictly by userId."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Immutable match history records scoped strictly to ownerId."
+    },
+    "/leaderboards/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public personal-best ranking entries keyed by mode and owner uid."
+    }
+  }
+}

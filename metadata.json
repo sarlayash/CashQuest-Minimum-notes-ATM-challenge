@@ -1,0 +1,6 @@
+{
+  "name": "CashQuest",
+  "description": "Futuristic glassmorphic ATM minimum-notes puzzle game, step-by-step greedy visualizer, live multiplayer duels, and global leaderboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

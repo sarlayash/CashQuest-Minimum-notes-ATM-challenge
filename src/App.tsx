@@ -1,0 +1,209 @@
+import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { DispenserLab } from './components/DispenserLab';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { HeroLanding } from './components/HeroLanding';
+import { LeaderboardView } from './components/LeaderboardView';
+import { MultiplayerArena } from './components/MultiplayerArena';
+import { Navbar } from './components/Navbar';
+import { SoloArena } from './components/SoloArena';
+import {
+  auth,
+  ensureUserProfile,
+  fetchUserProfile,
+  recordMatchResult,
+  signInWithGoogle,
+  signOutUser,
+} from './lib/firebase';
+import { soundEngine } from './lib/sound';
+import type { AppView, Difficulty, UserProfile } from './types/game';
+
+export default function App() {
+  const [activeView, setActiveView] = useState<AppView>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('room')) return 'multiplayer';
+    }
+    return 'home';
+  });
+
+  const [initialRoomCode] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('room');
+      return code ? code.trim().toUpperCase().slice(0, 6) : null;
+    }
+    return null;
+  });
+
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthLoading(false);
+      if (nextUser) {
+        try {
+          const loaded = (await ensureUserProfile(nextUser)) ?? (await fetchUserProfile(nextUser.uid));
+          setProfile(loaded);
+        } catch {
+          setProfile(null);
+        }
+      } else {
+        setProfile(null);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  const handleSignIn = useCallback(async () => {
+    setAuthError(null);
+    try {
+      const signedIn = await signInWithGoogle();
+      if (signedIn) {
+        const loaded = await fetchUserProfile(signedIn.uid);
+        setProfile(loaded);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sign in.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError(msg);
+      }
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    await signOutUser();
+    setProfile(null);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setMuted(soundEngine.toggleMute());
+  }, []);
+
+  const handleSaveSoloResult = useCallback(
+    async (result: {
+      mode: 'solo_sprint' | 'solo_streak';
+      difficulty: Difficulty;
+      score: number;
+      roundsCleared: number;
+      optimalRounds: number;
+      bestStreak: number;
+      outcome: 'completed';
+    }) => {
+      if (!user) return;
+      await recordMatchResult({ user, ...result });
+      const refreshed = await fetchUserProfile(user.uid);
+      setProfile(refreshed);
+    },
+    [user],
+  );
+
+  const handleSaveDuelResult = useCallback(
+    async (result: {
+      mode: 'multiplayer_duel';
+      difficulty: Difficulty;
+      score: number;
+      roundsCleared: number;
+      optimalRounds: number;
+      bestStreak: number;
+      outcome: 'victory' | 'defeat' | 'draw';
+      opponentName: string | null;
+    }) => {
+      if (!user) return;
+      await recordMatchResult({ user, ...result });
+      const refreshed = await fetchUserProfile(user.uid);
+      setProfile(refreshed);
+    },
+    [user],
+  );
+
+  return (
+    <ErrorBoundary>
+      <div className="min-h-dvh bg-[#060A0F] text-slate-100 relative overflow-x-hidden">
+        {/* Subtle atmospheric refraction canvas */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(16,185,129,0.09),transparent_48%),radial-gradient(ellipse_at_bottom_right,rgba(45,212,191,0.07),transparent_50%)]"
+        />
+
+        <div className="relative z-10 flex flex-col min-h-dvh">
+          <Navbar
+            activeView={activeView}
+            onNavigate={setActiveView}
+            user={user}
+            authLoading={authLoading}
+            onSignIn={() => void handleSignIn()}
+            onSignOut={() => void handleSignOut()}
+            muted={muted}
+            onToggleMute={handleToggleMute}
+          />
+
+          <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-24 md:pb-12">
+            {authError && (
+              <div className="mb-5 rounded-2xl px-4 py-3 bg-rose-950/50 border border-rose-400/30 text-sm text-rose-200 flex items-center justify-between gap-4">
+                <span>{authError}</span>
+                <button
+                  type="button"
+                  onClick={() => setAuthError(null)}
+                  className="text-xs underline underline-offset-2 text-rose-100 cursor-pointer shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {activeView === 'home' && (
+              <HeroLanding
+                onNavigate={setActiveView}
+                bestSoloScore={profile?.totalScore ?? 0}
+                matchesPlayed={profile?.matchesPlayed ?? 0}
+              />
+            )}
+
+            {activeView === 'solo' && (
+              <SoloArena
+                user={user}
+                muted={muted}
+                onToggleMute={handleToggleMute}
+                onSaveResult={handleSaveSoloResult}
+                onRequireSignIn={() => void handleSignIn()}
+              />
+            )}
+
+            {activeView === 'multiplayer' && (
+              <MultiplayerArena
+                user={user}
+                initialRoomCode={initialRoomCode}
+                onSaveDuelResult={handleSaveDuelResult}
+              />
+            )}
+
+            {activeView === 'dispenser' && <DispenserLab />}
+
+            {activeView === 'leaderboard' && (
+              <LeaderboardView
+                user={user}
+                profile={profile}
+                onSignIn={() => void handleSignIn()}
+              />
+            )}
+          </main>
+
+          <footer className="hidden md:block border-t border-white/[0.06] py-6 text-xs text-slate-500">
+            <div className="max-w-7xl mx-auto px-6 lg:px-8 flex items-center justify-between gap-4">
+              <span>CashQuest · Minimum-notes ATM challenge</span>
+              <span className="font-mono tabular-nums">
+                2000 · 500 · 200 · 100 · 50 · 20 · 10 · 5 · 2 · 1
+              </span>
+            </div>
+          </footer>
+        </div>
+      </div>
+    </ErrorBoundary>
+  );
+}
