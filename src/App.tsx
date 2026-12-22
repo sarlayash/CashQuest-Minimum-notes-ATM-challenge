@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import { AuthModal } from './components/AuthModal';
 import { DispenserLab } from './components/DispenserLab';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HeroLanding } from './components/HeroLanding';
@@ -14,8 +15,8 @@ import {
   auth,
   ensureUserProfile,
   fetchUserProfile,
+  formatAuthError,
   recordMatchResult,
-  signInWithGoogle,
   signOutUser,
 } from './lib/firebase';
 import {
@@ -59,6 +60,8 @@ export default function App() {
   const [localProgress, setLocalProgress] = useState<LocalProgress>(() => loadLocalProgress());
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
 
   const stats = useMemo(
@@ -99,25 +102,31 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  const handleSignIn = useCallback(async () => {
+  const openAuthModal = useCallback((mode: 'signin' | 'signup' = 'signin') => {
+    setAuthError(null);
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const handleAuthenticated = useCallback(async (signedInUser: User) => {
+    setUser(signedInUser);
     setAuthError(null);
     try {
-      const signedIn = await signInWithGoogle();
-      if (signedIn) {
-        const loaded = await fetchUserProfile(signedIn.uid);
-        setProfile(loaded);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign in.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError(msg);
-      }
+      const loaded =
+        (await ensureUserProfile(signedInUser)) ?? (await fetchUserProfile(signedInUser.uid));
+      setProfile(loaded);
+    } catch {
+      setProfile(null);
     }
   }, []);
 
   const handleSignOut = useCallback(async () => {
-    await signOutUser();
-    setProfile(null);
+    try {
+      await signOutUser();
+      setProfile(null);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    }
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -235,7 +244,7 @@ export default function App() {
             }}
             user={user}
             authLoading={authLoading}
-            onSignIn={() => void handleSignIn()}
+            onSignIn={() => openAuthModal('signin')}
             onSignOut={() => void handleSignOut()}
             muted={muted}
             onToggleMute={handleToggleMute}
@@ -278,7 +287,7 @@ export default function App() {
                     muted={muted}
                     onToggleMute={handleToggleMute}
                     onSaveResult={handleSaveSoloResult}
-                    onRequireSignIn={() => void handleSignIn()}
+                    onRequireSignIn={() => openAuthModal('signin')}
                   />
                 )}
 
@@ -305,7 +314,7 @@ export default function App() {
                     recipientName={recipientName}
                     onChangeRecipientName={handleChangeRecipientName}
                     onOpenVerifyPreview={handleOpenVerifyPreview}
-                    onSignIn={() => void handleSignIn()}
+                    onSignIn={() => openAuthModal('signin')}
                   />
                 )}
               </>
@@ -324,6 +333,13 @@ export default function App() {
             </div>
           </footer>
         </div>
+
+        <AuthModal
+          open={authModalOpen}
+          initialMode={authModalMode}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthenticated={(signedInUser) => void handleAuthenticated(signedInUser)}
+        />
       </div>
     </ErrorBoundary>
   );

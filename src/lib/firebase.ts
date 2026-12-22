@@ -1,9 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -24,7 +28,6 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
 import type {
   Difficulty,
   LeaderboardEntry,
@@ -33,10 +36,23 @@ import type {
   UserProfile,
 } from '../types/game';
 
+const firebaseConfig = {
+  apiKey: 'AIzaSyCz6bAcN9kCvU6Fp822wq_W9Jc4hfupS48',
+  authDomain: 'picture-connect-with-kapil.firebaseapp.com',
+  databaseURL: 'https://picture-connect-with-kapil-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: 'picture-connect-with-kapil',
+  storageBucket: 'picture-connect-with-kapil.firebasestorage.app',
+  messagingSenderId: '461344041752',
+  appId: '1:461344041752:web:be01873e0d4eff25d04c6d',
+};
+
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app);
 export const auth = getAuth(app);
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+
 const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',
@@ -114,12 +130,81 @@ export function sanitizePhotoUrl(raw: string | null | undefined): string | null 
   return raw;
 }
 
-export async function signInWithGoogle(): Promise<User | null> {
-  const credential = await signInWithPopup(auth, googleProvider);
-  if (credential.user) {
-    await ensureUserProfile(credential.user);
+export function extractAuthErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+    return error.code;
   }
+  const msg = error instanceof Error ? error.message : String(error);
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i);
+  return match ? match[1].toLowerCase() : '';
+}
+
+export function formatAuthError(error: unknown): string {
+  const code = extractAuthErrorCode(error);
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in window was closed before completing.';
+    case 'auth/popup-blocked':
+      return 'Pop-up was blocked by your browser. Please allow pop-ups for this site or sign in with Email & Password below.';
+    case 'auth/unauthorized-domain':
+      return `Domain "${host}" is not authorized in Firebase. Add it under Firebase Console → Authentication → Settings → Authorized domains (project: ${FIREBASE_PROJECT_ID}).`;
+    case 'auth/operation-not-allowed':
+      return `This sign-in method is not enabled yet. Enable it in Firebase Console → Authentication → Sign-in method (project: ${FIREBASE_PROJECT_ID}).`;
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Switch to Sign In instead.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters long.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Incorrect email or password. Double-check your details or create a new account.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled in Firebase Authentication.';
+    case 'auth/too-many-requests':
+      return 'Too many failed attempts. Please wait a moment and try again.';
+    case 'auth/network-request-failed':
+      return 'Network error. Check your internet connection and try again.';
+    case 'auth/configuration-not-found':
+      return `Firebase Authentication is not initialized yet for project "${FIREBASE_PROJECT_ID}". Open Firebase Console → Authentication → Get Started.`;
+    default: {
+      const raw = error instanceof Error ? error.message : 'Unable to complete authentication.';
+      return raw.replace(/^Firebase:\s*/i, '');
+    }
+  }
+}
+
+export async function signInWithGoogle(): Promise<User> {
+  const credential = await signInWithPopup(auth, googleProvider);
+  // Sync Firestore profile best-effort so auth still succeeds if Firestore rules aren't deployed yet
+  void ensureUserProfile(credential.user).catch(() => {});
   return credential.user;
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<User> {
+  const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+  void ensureUserProfile(credential.user).catch(() => {});
+  return credential.user;
+}
+
+export async function signUpWithEmail(
+  displayName: string,
+  email: string,
+  password: string,
+): Promise<User> {
+  const cleanName = sanitizeDisplayName(displayName);
+  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  await updateProfile(credential.user, { displayName: cleanName });
+  void ensureUserProfile(credential.user).catch(() => {});
+  return credential.user;
+}
+
+export async function resetPassword(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
 }
 
 export async function signOutUser(): Promise<void> {
@@ -136,7 +221,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile | null>
     }
     const profile: UserProfile = {
       uid: user.uid,
-      displayName: sanitizeDisplayName(user.displayName),
+      displayName: sanitizeDisplayName(user.displayName ?? user.email?.split('@')[0]),
       photoUrl: sanitizePhotoUrl(user.photoURL),
       totalScore: 0,
       matchesPlayed: 0,

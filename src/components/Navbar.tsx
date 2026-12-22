@@ -86,7 +86,7 @@ export function Navbar({
                 className="px-4 py-2 rounded-xl bg-white/[0.07] border border-white/10 text-xs sm:text-sm font-medium text-slate-100 hover:bg-white/[0.12] transition-colors whitespace-nowrap shrink-0 min-h-[40px] cursor-pointer"
                 title={`Signed in as ${user.displayName ?? user.email ?? 'Player'} — click to sign out`}
               >
-                {user.displayName?.split(' ')[0] ?? 'Account'}
+                {user.displayName?.split(' ')[0] ?? user.email?.split('@')[0] ?? 'Account'}
               </button>
             ) : (
               <button
