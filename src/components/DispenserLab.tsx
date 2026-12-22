@@ -1,5 +1,22 @@
-import { useMemo, useState } from 'react';
-import { BookOpen, Calculator, Check, CheckCircle2, Code2, Copy, FlaskConical, Play, Plus, XCircle } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Calculator,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Code2,
+  Copy,
+  CreditCard,
+  Film,
+  FlaskConical,
+  Link2,
+  MessageSquareText,
+  Play,
+  Plus,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
 import {
   DENOMINATION_STYLES,
   formatCurrency,
@@ -12,14 +29,31 @@ import {
   type CodeLanguage,
   type TestCaseDefinition,
 } from '../lib/codeSolutions';
+import { AtmJourneyVideo } from './AtmJourneyVideo';
+import { GreedyLibraryPanel } from './GreedyLibraryPanel';
+import { InterviewPrepPanel } from './InterviewPrepPanel';
+import { MockTestsPanel } from './MockTestsPanel';
+import { RealAtmSimulator } from './RealAtmSimulator';
+import { SecurityAwarenessHub } from './SecurityAwarenessHub';
 import noteTextureImg from '../assets/images/note_texture_abstract_1797945958172.jpg';
 
+export type LabTab =
+  | 'simulator'
+  | 'cartoon'
+  | 'problem'
+  | 'solutions'
+  | 'tests'
+  | 'dispenser'
+  | 'greedy'
+  | 'interviews'
+  | 'mocktests'
+  | 'security';
+
 interface DispenserLabProps {
+  initialTab?: LabTab;
   onLanguageViewed: (lang: CodeLanguage) => void;
   onAllTestsPassed: () => void;
 }
-
-type LabTab = 'problem' | 'solutions' | 'tests' | 'dispenser';
 
 const SAMPLES = [
   { label: 'Sample 0', value: '2753', note: '6 notes' },
@@ -30,8 +64,15 @@ const SAMPLES = [
 
 const TEXTURE_IMG = noteTextureImg;
 
-export function DispenserLab({ onLanguageViewed, onAllTestsPassed }: DispenserLabProps) {
-  const [activeTab, setActiveTab] = useState<LabTab>('problem');
+export function DispenserLab({
+  initialTab = 'problem',
+  onLanguageViewed,
+  onAllTestsPassed,
+}: DispenserLabProps) {
+  const [activeTab, setActiveTab] = useState<LabTab>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [inputValue, setInputValue] = useState('2753');
   const [copiedOutput, setCopiedOutput] = useState(false);
   const [codeLang, setCodeLang] = useState<CodeLanguage>('java');
@@ -142,37 +183,52 @@ export function DispenserLab({ onLanguageViewed, onAllTestsPassed }: DispenserLa
               {PROBLEM_STATEMENT.title}
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Study the complete problem statement, copy verified solutions in C, C++, Java, and
-              Python, run all test cases, or trace any withdrawal step by step.
+              Master the full journey — from the real ATM simulator, animated cartoon withdrawal
+              video, and financial security hub to C/C++/Java/Python code, LeetCode/HackerRank/GFG
+              hints, interview questions, and 5 MCQ mock tests.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-slate-950/65 border border-white/[0.08] w-fit max-w-full">
+        <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-slate-950/65 border border-white/[0.08]">
           {(
             [
+              { id: 'simulator', label: 'ATM Simulator', Icon: CreditCard },
+              { id: 'cartoon', label: 'Cartoon Video', Icon: Film },
               { id: 'problem', label: 'Problem', Icon: BookOpen },
-              { id: 'solutions', label: 'C / C++ / Java / Python', Icon: Code2 },
+              { id: 'solutions', label: 'Code (4 Langs)', Icon: Code2 },
               { id: 'tests', label: 'Test Cases', Icon: FlaskConical },
-              { id: 'dispenser', label: 'Live Dispenser', Icon: Calculator },
+              { id: 'dispenser', label: 'Calculator', Icon: Calculator },
+              { id: 'greedy', label: 'Greedy Links', Icon: Link2 },
+              { id: 'interviews', label: 'Interviews', Icon: MessageSquareText },
+              { id: 'mocktests', label: '5 Mock Tests', Icon: ClipboardCheck },
+              { id: 'security', label: 'Security Hub', Icon: ShieldCheck },
             ] as const
           ).map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-colors min-h-[40px] whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors min-h-[38px] whitespace-nowrap cursor-pointer ${
                 activeTab === id
-                  ? 'bg-white/[0.12] text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-emerald-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
               }`}
             >
-              <Icon className="w-4 h-4 shrink-0" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               {label}
             </button>
           ))}
         </div>
       </div>
+
+      {/* NEW WORLD-CLASS MODULES */}
+      {activeTab === 'simulator' && <RealAtmSimulator />}
+      {activeTab === 'cartoon' && <AtmJourneyVideo />}
+      {activeTab === 'greedy' && <GreedyLibraryPanel />}
+      {activeTab === 'interviews' && <InterviewPrepPanel />}
+      {activeTab === 'mocktests' && <MockTestsPanel />}
+      {activeTab === 'security' && <SecurityAwarenessHub />}
 
       {/* TAB 1: Real Problem Statement */}
       {activeTab === 'problem' && (

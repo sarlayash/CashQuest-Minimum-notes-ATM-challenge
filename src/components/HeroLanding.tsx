@@ -3,6 +3,7 @@ import { ArrowRight, Calculator, Check, Copy, Play, PlayCircle, Smartphone, Trop
 import { formatCurrency } from '../lib/atmLogic';
 import { getShareBaseUrl } from '../lib/progression';
 import { DENOMINATIONS, type AppView } from '../types/game';
+import type { LabTab } from './DispenserLab';
 import { FounderNote } from './FounderNote';
 import { IntroVideoPlayer } from './IntroVideoPlayer';
 import { LiveClock } from './LiveClock';
@@ -12,6 +13,7 @@ import appLogoImg from '../assets/images/cashquest_app_logo_1797946951670.jpg';
 
 interface HeroLandingProps {
   onNavigate: (view: AppView) => void;
+  onOpenLearnTab?: (tab: LabTab) => void;
   bestSoloScore: number;
   matchesPlayed: number;
   level: number;
@@ -21,7 +23,14 @@ interface HeroLandingProps {
 const HERO_IMAGE = heroVaultImg;
 const EMBLEM_IMAGE = appLogoImg;
 
-export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, xp }: HeroLandingProps) {
+export function HeroLanding({
+  onNavigate,
+  onOpenLearnTab,
+  bestSoloScore,
+  matchesPlayed,
+  level,
+  xp,
+}: HeroLandingProps) {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const playUrl = getShareBaseUrl();
 
@@ -242,6 +251,45 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, x
           </span>
         </button>
       </section>
+
+      {/* Beyond DSA: Complete ATM Academy & Real-World Safety Quick Launch */}
+      {onOpenLearnTab && (
+        <section className="glass-panel rounded-3xl p-5 sm:p-7 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-emerald-300">Beyond DSA · World-class ATM academy</p>
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-white">
+                Simulators, Cartoon Journey, Interviews &amp; Safety
+              </h2>
+            </div>
+            <span className="font-mono text-xs text-slate-400">
+              50 MCQs · 21 live problem links · Real dispensing audio
+            </span>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {(
+              [
+                { tab: 'simulator', title: 'Real ATM Simulator', desc: 'Card, PIN 1234, cash dispensing sound & receipt.' },
+                { tab: 'cartoon', title: 'Cartoon ATM Video', desc: '7-scene animated journey in English & Hindi.' },
+                { tab: 'greedy', title: 'Greedy Links & Hints', desc: 'LeetCode, HackerRank & GFG (no full code).' },
+                { tab: 'mocktests', title: '5 Mock Tests', desc: '50 MCQs with instant explanations & scores.' },
+                { tab: 'security', title: 'Security & Awareness', desc: 'Skimmer checks, scam quiz & 1930 helpline.' },
+              ] as const
+            ).map((card) => (
+              <button
+                key={card.tab}
+                type="button"
+                onClick={() => onOpenLearnTab(card.tab)}
+                className="text-left rounded-2xl p-4 bg-slate-950/60 hover:bg-slate-900/80 border border-white/[0.08] hover:border-emerald-400/35 transition-colors space-y-1.5 cursor-pointer"
+              >
+                <p className="font-display text-sm font-semibold text-white">{card.title}</p>
+                <p className="text-xs text-slate-400 leading-relaxed">{card.desc}</p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Animated Bilingual Intro Video (Dynamic Full-Sentence Duration) */}
       <IntroVideoPlayer />

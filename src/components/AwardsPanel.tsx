@@ -9,6 +9,7 @@ import {
   Lock,
   Printer,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { formatCurrency } from '../lib/atmLogic';
 import {
@@ -47,7 +48,7 @@ export function AwardsPanel({
   onChangeRecipientName,
   onOpenVerifyPreview,
 }: AwardsPanelProps) {
-  const [subTab, setSubTab] = useState<'badges' | 'certificate' | 'lor'>('badges');
+  const [subTab, setSubTab] = useState<'badges' | 'certificate' | 'lor' | 'demo'>('badges');
   const [copiedLink, setCopiedLink] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -80,6 +81,49 @@ export function AwardsPanel({
       sig,
     };
   }, [badges.length, cert.issuedOn, cert.verifyUrl, organization, recipientName, recipientRole, stats, unlockedCount]);
+
+  // Watermarked Demo Samples data for reviewers
+  const demoStats: MergedStats = useMemo(
+    () => ({
+      ...stats,
+      level: 6,
+      levelTitle: 'Vault Tactician',
+      xp: 3450,
+      nextLevelXp: 4500,
+      levelProgressPct: 68,
+      totalScore: 18420,
+      matchesPlayed: 24,
+      optimalClears: 112,
+      bestStreak: 17,
+      duelWins: 9,
+      languagesViewedCount: 4,
+      testsPassedAll: true,
+    }),
+    [stats],
+  );
+
+  const demoBadges = useMemo(() => evaluateBadges(demoStats), [demoStats]);
+  const demoBadgeSample = demoBadges.find((b) => b.tier === 'gold') ?? demoBadges[0];
+  const demoUnlockedCount = demoBadges.filter((b) => b.unlocked).length;
+  const demoCert = useMemo(
+    () => buildCertificate('Aarav Sharma (Sample)', demoStats, demoUnlockedCount, getShareBaseUrl()),
+    [demoStats, demoUnlockedCount],
+  );
+  const demoLor: LorData = useMemo(() => {
+    const sig = 'DEMO-SAMPLE';
+    return {
+      id: 'CQ-LOR-SAMPLE',
+      recipientName: 'Aarav Sharma',
+      recipientRole: 'B.Tech CSE Final Year',
+      organization: 'CashQuest Demo Academy',
+      stats: demoStats,
+      badgesUnlocked: demoUnlockedCount,
+      totalBadges: demoBadges.length,
+      issuedOn: demoCert.issuedOn,
+      verifyUrl: demoCert.verifyUrl,
+      sig,
+    };
+  }, [demoBadges.length, demoCert.issuedOn, demoCert.verifyUrl, demoStats, demoUnlockedCount]);
 
   const handleCopyVerifyLink = async () => {
     try {
@@ -115,6 +159,21 @@ export function AwardsPanel({
     setBusyId('lor');
     try {
       await downloadLorPng(lorData);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleExportDemo = async (kind: 'badge' | 'cert' | 'lor') => {
+    setBusyId(`demo-${kind}`);
+    try {
+      if (kind === 'badge') {
+        await downloadBadgePng(demoBadgeSample, demoLor.recipientName, demoStats, demoCert.verifyUrl, true);
+      } else if (kind === 'cert') {
+        await downloadCertificatePng(demoCert, demoBadges.length, true);
+      } else {
+        await downloadLorPng(demoLor, true);
+      }
     } finally {
       setBusyId(null);
     }
@@ -164,12 +223,13 @@ export function AwardsPanel({
             </span>
           </div>
 
-          <div className="inline-flex p-1 rounded-xl bg-slate-950/75 border border-white/[0.08]">
+          <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-950/75 border border-white/[0.08] gap-1">
             {(
               [
                 { id: 'badges', label: 'Badges', Icon: Award },
                 { id: 'certificate', label: 'Certificate', Icon: ShieldCheck },
                 { id: 'lor', label: 'LOR Letter', Icon: FileText },
+                { id: 'demo', label: 'Demo Samples', Icon: Sparkles },
               ] as const
             ).map(({ id, label, Icon }) => (
               <button
@@ -178,7 +238,9 @@ export function AwardsPanel({
                 onClick={() => setSubTab(id)}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer min-h-[38px] whitespace-nowrap ${
                   subTab === id
-                    ? 'bg-emerald-500 text-slate-950 font-semibold'
+                    ? id === 'demo'
+                      ? 'bg-amber-400 text-slate-950 font-semibold'
+                      : 'bg-emerald-500 text-slate-950 font-semibold'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -508,6 +570,191 @@ export function AwardsPanel({
               <Printer className="w-4 h-4" />
               Print LOR
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 4: Watermarked Demo Samples (Badge, Certificate, LOR) for Review */}
+      {subTab === 'demo' && (
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-amber-400/35 bg-amber-950/25 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="font-display text-sm font-semibold text-amber-200">
+                Watermarked demo samples for review
+              </p>
+              <p className="text-xs text-slate-300">
+                Preview how earned CashQuest credentials look. Every preview and downloaded PNG is
+                permanently stamped with a diagonal review watermark.
+              </p>
+            </div>
+            <span className="font-mono text-[11px] uppercase tracking-wider text-amber-300 shrink-0">
+              Not an issued credential
+            </span>
+          </div>
+
+          <div className="grid xl:grid-cols-12 gap-5 items-stretch">
+            {/* Demo Badge */}
+            <div className="xl:col-span-4 glass-panel rounded-3xl p-5 flex flex-col justify-between gap-4 border border-amber-400/25">
+              <div className="relative overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-b from-[#10202C] via-[#091119] to-[#05080D] p-6 text-center space-y-3">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+                >
+                  <span className="-rotate-24 font-mono text-2xl font-extrabold tracking-widest text-amber-300/25 border-y-2 border-amber-300/30 py-1.5 px-6 whitespace-nowrap select-none">
+                    DEMO SAMPLE
+                  </span>
+                </div>
+                <p className="font-mono text-[10px] tracking-widest text-amber-300 uppercase">
+                  CashQuest · Gold Badge Sample
+                </p>
+                <div className="flex justify-center">
+                  <CashQuestLogo size={76} roundedClassName="rounded-2xl" />
+                </div>
+                <p className="font-display text-xl font-semibold text-white">
+                  {demoBadgeSample.title}
+                </p>
+                <p className="text-xs text-slate-300">{demoBadgeSample.description}</p>
+                <p className="font-mono text-xs text-emerald-300">
+                  UNLOCKED · +{demoBadgeSample.xpBonus} XP
+                </p>
+                <p className="text-[11px] text-slate-400 pt-2 border-t border-white/10">
+                  Awarded to <span className="text-white font-medium">Aarav Sharma</span> · Lvl 6
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busyId === 'demo-badge'}
+                onClick={() => void handleExportDemo('badge')}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-400 text-slate-950 font-semibold text-xs hover:bg-amber-300 transition-colors min-h-[42px] cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" />
+                {busyId === 'demo-badge' ? 'Exporting...' : 'Download Demo Badge PNG'}
+              </button>
+            </div>
+
+            {/* Demo Certificate */}
+            <div className="xl:col-span-8 glass-panel rounded-3xl p-5 flex flex-col justify-between gap-4 border border-amber-400/25">
+              <div className="relative overflow-hidden rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#060C14] via-[#0B1724] to-[#061511] p-6 sm:p-8 flex-1 flex flex-col justify-between gap-5">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-8 overflow-hidden"
+                >
+                  <span className="-rotate-20 font-mono text-3xl sm:text-5xl font-extrabold tracking-widest text-amber-300/20 border-y-2 border-amber-300/30 py-2 px-8 whitespace-nowrap select-none">
+                    SAMPLE · FOR REVIEW
+                  </span>
+                </div>
+
+                <div className="relative z-10 flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-3">
+                    <CashQuestLogo size={46} roundedClassName="rounded-xl" />
+                    <div>
+                      <p className="font-mono text-[10px] tracking-widest text-emerald-300 uppercase">
+                        Verified Certificate Preview
+                      </p>
+                      <p className="text-xs text-slate-400">Minimum-Notes Greedy ATM Challenge</p>
+                    </div>
+                  </div>
+                  <span className="font-mono text-[10px] px-2.5 py-1 rounded-md bg-amber-400/20 border border-amber-400/40 text-amber-200 uppercase">
+                    Demo Watermark
+                  </span>
+                </div>
+
+                <div className="relative z-10 grid sm:grid-cols-12 gap-5 items-end">
+                  <div className="sm:col-span-8 space-y-2.5">
+                    <p className="text-xs text-slate-400">This certifies that</p>
+                    <p className="font-display text-2xl sm:text-4xl font-semibold text-white">
+                      Aarav Sharma
+                    </p>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Demonstrated mastery in greedy currency optimization across 24 matches,
+                      112 optimal clears, and {demoUnlockedCount}/{demoBadges.length} badges.
+                    </p>
+                    <div className="flex flex-wrap gap-5 pt-2 font-mono text-xs tabular-nums">
+                      <span className="text-emerald-300 font-semibold">Level 6 · 3,450 XP</span>
+                      <span className="text-slate-300">ID: {demoCert.id}</span>
+                      <span className="text-slate-400">Signed: Kapil</span>
+                    </div>
+                  </div>
+                  <div className="sm:col-span-4 flex flex-col items-center sm:items-end gap-1.5">
+                    <QrCodeCanvas value={demoCert.verifyUrl} size={104} label="Demo certificate QR" />
+                    <span className="font-mono text-[10px] text-slate-400">Sample QR verify</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={busyId === 'demo-cert'}
+                onClick={() => void handleExportDemo('cert')}
+                className="w-full sm:w-auto sm:self-start inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl bg-amber-400 text-slate-950 font-semibold text-xs hover:bg-amber-300 transition-colors min-h-[42px] cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" />
+                {busyId === 'demo-cert' ? 'Rendering PNG...' : 'Download Demo Certificate PNG'}
+              </button>
+            </div>
+          </div>
+
+          {/* Demo LOR */}
+          <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5 border border-amber-400/25">
+            <div className="relative max-w-3xl mx-auto overflow-hidden rounded-2xl border border-amber-400/35 bg-gradient-to-b from-[#070E16] via-[#0B1622] to-[#061310] p-6 sm:p-8 space-y-4">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+              >
+                <span className="-rotate-22 font-mono text-3xl sm:text-5xl font-extrabold tracking-widest text-amber-300/20 border-y-2 border-amber-300/30 py-2 px-8 whitespace-nowrap select-none">
+                  DEMO LOR SAMPLE
+                </span>
+              </div>
+
+              <div className="relative z-10 flex items-center justify-between gap-4 pb-4 border-b border-emerald-400/20 flex-wrap">
+                <div className="flex items-center gap-3.5">
+                  <CashQuestLogo size={48} roundedClassName="rounded-xl" />
+                  <div>
+                    <p className="font-display text-xl font-semibold text-white">CashQuest</p>
+                    <p className="font-mono text-[10px] text-emerald-300 tracking-wide">
+                      LETTER OF RECOMMENDATION · DEMO PREVIEW
+                    </p>
+                  </div>
+                </div>
+                <span className="font-mono text-[10px] text-amber-200 uppercase">
+                  Ref: {demoLor.id}
+                </span>
+              </div>
+
+              <div className="relative z-10 space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <p className="font-display text-base font-semibold text-white">
+                  To Whom It May Concern,
+                </p>
+                <p>
+                  This watermarked sample illustrates the executive Letter of Recommendation issued
+                  by CashQuest (Powered by Kapil) for <strong className="text-white">Aarav Sharma</strong>,
+                  B.Tech CSE Final Year, highlighting Level 6 (Vault Tactician), 3,450 XP, 112
+                  optimal clears, and {demoUnlockedCount}/{demoBadges.length} unlocked badges.
+                </p>
+              </div>
+
+              <div className="relative z-10 flex items-end justify-between gap-4 pt-3 border-t border-white/10">
+                <div>
+                  <p className="font-serif italic text-2xl text-white">Kapil</p>
+                  <p className="text-xs text-slate-400">
+                    Founder &amp; Creator, CashQuest · Powered by Kapil
+                  </p>
+                </div>
+                <QrCodeCanvas value={demoLor.verifyUrl} size={86} label="Demo LOR QR" />
+              </div>
+            </div>
+
+            <div className="flex justify-center">
+              <button
+                type="button"
+                disabled={busyId === 'demo-lor'}
+                onClick={() => void handleExportDemo('lor')}
+                className="inline-flex items-center gap-2 py-2.5 px-6 rounded-xl bg-amber-400 text-slate-950 font-semibold text-xs hover:bg-amber-300 transition-colors min-h-[42px] cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" />
+                {busyId === 'demo-lor' ? 'Rendering PNG...' : 'Download Demo LOR PNG (Watermarked)'}
+              </button>
+            </div>
           </div>
         </div>
       )}

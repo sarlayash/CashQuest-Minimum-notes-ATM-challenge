@@ -99,6 +99,87 @@ class SoundEngine {
     this.tone(783.99, 0.16, 'triangle', 0.075, 0.18);
     this.tone(1046.5, 0.36, 'sine', 0.085, 0.27);
   }
+
+  private noiseBurst(duration: number, filterFreq: number, gainPeak: number, delay = 0): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i += 1) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const now = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(filterFreq, now);
+    filter.Q.setValueAtTime(1.6, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + duration + 0.01);
+  }
+
+  atmBeep(digit?: number): void {
+    const freq = digit !== undefined ? 1150 + digit * 28 : 1320;
+    this.tone(freq, 0.055, 'sine', 0.055);
+  }
+
+  atmCardInsert(): void {
+    this.tone(240, 0.16, 'sawtooth', 0.018, 0);
+    this.tone(190, 0.22, 'triangle', 0.03, 0.14);
+    this.noiseBurst(0.28, 650, 0.025, 0.05);
+  }
+
+  atmProcessing(): void {
+    for (let i = 0; i < 4; i += 1) {
+      this.tone(140 + i * 18, 0.14, 'triangle', 0.022, i * 0.22);
+      this.noiseBurst(0.09, 480, 0.015, i * 0.22 + 0.05);
+    }
+  }
+
+  atmCashDispense(noteCount = 6): void {
+    const count = Math.max(2, Math.min(noteCount, 14));
+    // Mechanical shutter open click
+    this.noiseBurst(0.06, 900, 0.045, 0);
+    this.tone(180, 0.08, 'square', 0.02, 0.02);
+
+    // Rhythmic currency bill counting / fluttering ticks
+    for (let i = 0; i < count; i += 1) {
+      const t = 0.18 + i * 0.135;
+      this.noiseBurst(0.075, 2400 + (i % 3) * 320, 0.055, t);
+      this.tone(260 + (i % 2) * 35, 0.035, 'triangle', 0.018, t);
+    }
+
+    // Tray presentation chime
+    const endT = 0.25 + count * 0.135;
+    this.tone(880, 0.11, 'sine', 0.05, endT);
+    this.tone(1174.66, 0.16, 'sine', 0.05, endT + 0.12);
+  }
+
+  atmReceiptPrint(): void {
+    for (let i = 0; i < 6; i += 1) {
+      this.noiseBurst(0.055, 3200, 0.028, i * 0.075);
+      this.tone(420, 0.04, 'sawtooth', 0.008, i * 0.075);
+    }
+  }
+
+  atmCardReturn(): void {
+    this.tone(987.77, 0.1, 'sine', 0.055, 0);
+    this.tone(783.99, 0.1, 'sine', 0.055, 0.16);
+    this.tone(987.77, 0.12, 'sine', 0.055, 0.32);
+  }
 }
 
 export const soundEngine = new SoundEngine();

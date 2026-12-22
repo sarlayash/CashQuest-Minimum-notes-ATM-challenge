@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AuthModal } from './components/AuthModal';
-import { DispenserLab } from './components/DispenserLab';
+import { DispenserLab, type LabTab } from './components/DispenserLab';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HeroLanding } from './components/HeroLanding';
 import { LeaderboardView } from './components/LeaderboardView';
@@ -62,6 +62,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
+  const [initialLabTab, setInitialLabTab] = useState<LabTab>('simulator');
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
 
   const stats = useMemo(
@@ -274,6 +275,10 @@ export default function App() {
                 {activeView === 'home' && (
                   <HeroLanding
                     onNavigate={setActiveView}
+                    onOpenLearnTab={(tab) => {
+                      setInitialLabTab(tab);
+                      setActiveView('dispenser');
+                    }}
                     bestSoloScore={stats.totalScore}
                     matchesPlayed={stats.matchesPlayed}
                     level={stats.level}
@@ -301,6 +306,7 @@ export default function App() {
 
                 {activeView === 'dispenser' && (
                   <DispenserLab
+                    initialTab={initialLabTab}
                     onLanguageViewed={handleLanguageViewed}
                     onAllTestsPassed={handleAllTestsPassed}
                   />

@@ -70,11 +70,53 @@ function triggerDownload(canvas: HTMLCanvasElement, fileName: string): void {
   link.click();
 }
 
+function drawDemoWatermark(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  label = 'SAMPLE  ·  DEMO ONLY',
+): void {
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate((-24 * Math.PI) / 180);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.34)';
+  ctx.lineWidth = 3;
+  const fontSize = Math.round(Math.min(width, height) * 0.068);
+  ctx.font = `800 ${fontSize}px "JetBrains Mono", monospace`;
+
+  const rowGap = fontSize * 3.1;
+  for (let row = -2; row <= 2; row += 1) {
+    const y = row * rowGap;
+    if (row === 0) {
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
+      ctx.fillText(label, 0, y);
+      ctx.strokeText(label, 0, y);
+    } else {
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.08)';
+      ctx.fillText(label, 0, y);
+    }
+  }
+  ctx.restore();
+
+  // Top amber banner
+  ctx.save();
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.92)';
+  ctx.fillRect(0, 0, width, 42);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#060A0F';
+  ctx.font = '700 18px "JetBrains Mono", monospace';
+  ctx.fillText('DEMO SAMPLE PREVIEW  —  NOT AN ISSUED CREDENTIAL  —  FOR REVIEW ONLY', width / 2, 27);
+  ctx.restore();
+}
+
 export async function downloadBadgePng(
   badge: BadgeItem,
   recipientName: string,
   stats: MergedStats,
   verifyUrl: string,
+  isDemo = false,
 ): Promise<void> {
   const size = 1080;
   const canvas = document.createElement('canvas');
@@ -184,12 +226,17 @@ export async function downloadBadgePng(
   ctx.font = '400 18px "JetBrains Mono", monospace';
   ctx.fillText(new Date().toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }), 112, 962);
 
-  triggerDownload(canvas, `CashQuest-Badge-${badge.id}.png`);
+  if (isDemo) {
+    drawDemoWatermark(ctx, size, size, 'DEMO BADGE SAMPLE');
+  }
+
+  triggerDownload(canvas, `${isDemo ? 'DEMO-' : ''}CashQuest-Badge-${badge.id}.png`);
 }
 
 export async function downloadCertificatePng(
   cert: CertificateData,
   totalBadges: number,
+  isDemo = false,
 ): Promise<void> {
   const width = 1600;
   const height = 1000;
@@ -318,7 +365,11 @@ export async function downloadCertificatePng(
   ctx.font = '400 16px "JetBrains Mono", monospace';
   ctx.fillText(`Powered by Kapil · Certificate ID: ${cert.id} · Issued ${cert.issuedOn}`, 110, 886);
 
-  triggerDownload(canvas, `CashQuest-Certificate-${cert.id}.png`);
+  if (isDemo) {
+    drawDemoWatermark(ctx, width, height, 'DEMO CERTIFICATE SAMPLE');
+  }
+
+  triggerDownload(canvas, `${isDemo ? 'DEMO-' : ''}CashQuest-Certificate-${cert.id}.png`);
 }
 
 export interface LorData {
@@ -334,7 +385,7 @@ export interface LorData {
   sig: string;
 }
 
-export async function downloadLorPng(lor: LorData): Promise<void> {
+export async function downloadLorPng(lor: LorData, isDemo = false): Promise<void> {
   // Portrait A4 proportion 1240 x 1754
   const width = 1240;
   const height = 1754;
@@ -492,5 +543,9 @@ export async function downloadLorPng(lor: LorData): Promise<void> {
   ctx.font = '500 15px "JetBrains Mono", monospace';
   ctx.fillText('SCAN QR TO VERIFY LOR', width - 334, height - 92);
 
-  triggerDownload(canvas, `CashQuest-LOR-${lor.id}.png`);
+  if (isDemo) {
+    drawDemoWatermark(ctx, width, height, 'DEMO LOR SAMPLE');
+  }
+
+  triggerDownload(canvas, `${isDemo ? 'DEMO-' : ''}CashQuest-LOR-${lor.id}.png`);
 }
