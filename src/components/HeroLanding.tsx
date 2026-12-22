@@ -1,17 +1,35 @@
-import { ArrowRight, Calculator, Play, Trophy, Users } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, Calculator, Check, Copy, Play, Smartphone, Trophy, Users } from 'lucide-react';
 import { formatCurrency } from '../lib/atmLogic';
+import { getShareBaseUrl } from '../lib/progression';
 import { DENOMINATIONS, type AppView } from '../types/game';
+import { QrCodeCanvas } from './QrCodeCanvas';
 
 interface HeroLandingProps {
   onNavigate: (view: AppView) => void;
   bestSoloScore: number;
   matchesPlayed: number;
+  level: number;
+  xp: number;
 }
 
 const HERO_IMAGE = '/src/assets/images/hero_atm_vault_1797945952689.jpg';
 const EMBLEM_IMAGE = '/src/assets/images/cashquest_emblem_1797945953626.jpg';
 
-export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed }: HeroLandingProps) {
+export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, xp }: HeroLandingProps) {
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const playUrl = getShareBaseUrl();
+
+  const handleCopyPlayUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(playUrl);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   return (
     <div className="space-y-10 sm:space-y-14 pb-12">
       {/* Hero Split */}
@@ -36,7 +54,7 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed }: HeroLa
           {/* Left copy column */}
           <div className="lg:col-span-7 space-y-6 max-w-2xl">
             <p className="text-xs font-medium tracking-wide text-emerald-300">
-              Minimum-notes ATM challenge · Real-time duels
+              Powered by Kapil · Minimum-notes ATM challenge & live duels
             </p>
 
             <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.5rem] font-semibold leading-[1.06] tracking-tight text-white">
@@ -44,8 +62,8 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed }: HeroLa
             </h1>
 
             <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-xl">
-              Master the greedy denomination engine across solo sprints, live head-to-head
-              multiplayer rooms, and an interactive step-by-step ATM trace lab.
+              Master the greedy denomination engine with full C, C++, Java, and Python solutions,
+              solo sprints, live multiplayer rooms, badges, and QR-verified certificates.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -69,19 +87,19 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed }: HeroLa
             </div>
 
             <div className="pt-2 text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
-              <span>10 denominations</span>
+              <span>Level {level} · {formatCurrency(xp)} XP</span>
               <span aria-hidden="true">·</span>
-              <span>Range 1 to 1,000,000</span>
+              <span>10 denominations</span>
               {bestSoloScore > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>Your best {formatCurrency(bestSoloScore)} pts</span>
+                  <span>Best {formatCurrency(bestSoloScore)} pts</span>
                 </>
               )}
               {matchesPlayed > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{matchesPlayed} matches recorded</span>
+                  <span>{matchesPlayed} matches</span>
                 </>
               )}
             </div>
@@ -147,7 +165,7 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed }: HeroLa
             <Play className="w-5 h-5 text-emerald-300" />
             <h2 className="font-display text-lg font-semibold text-white">Solo Sprint & Streak</h2>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Beat the clock over 60 seconds or push a flawless minimum-notes streak with live hints.
+              Beat the clock over 60 seconds or push a flawless minimum-notes streak to earn XP.
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300 group-hover:translate-x-0.5 transition-transform">
@@ -164,7 +182,7 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed }: HeroLa
             <Users className="w-5 h-5 text-teal-300" />
             <h2 className="font-display text-lg font-semibold text-white">1v1 Duels & Relay</h2>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Create or join a live room code to race opponents on identical amounts with real-time progress.
+              Create or scan a QR room code to race opponents live on mobile or laptop.
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-300 group-hover:translate-x-0.5 transition-transform">
@@ -179,13 +197,13 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed }: HeroLa
         >
           <div className="space-y-2.5">
             <Calculator className="w-5 h-5 text-sky-300" />
-            <h2 className="font-display text-lg font-semibold text-white">ATM Dispenser Lab</h2>
+            <h2 className="font-display text-lg font-semibold text-white">Problem, Code & Tests</h2>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Inspect exact formatted output, sample inputs, step-by-step division traces, and Java code.
+              Complete problem spec, C, C++, Java, and Python solutions, and 8 interactive test cases.
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-300 group-hover:translate-x-0.5 transition-transform">
-            Open dispenser <ArrowRight className="w-3.5 h-3.5" />
+            Explore code <ArrowRight className="w-3.5 h-3.5" />
           </span>
         </button>
 
@@ -196,15 +214,54 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed }: HeroLa
         >
           <div className="space-y-2.5">
             <Trophy className="w-5 h-5 text-amber-300" />
-            <h2 className="font-display text-lg font-semibold text-white">Global Leaderboard</h2>
+            <h2 className="font-display text-lg font-semibold text-white">XP, Badges & Cert</h2>
             <p className="text-sm text-slate-400 leading-relaxed">
-              Compare top scores across sprint, streak, and duel modes and track your match history.
+              Unlock 8 achievement badges, climb rankings, and download a QR-verified certificate.
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-300 group-hover:translate-x-0.5 transition-transform">
-            View rankings <ArrowRight className="w-3.5 h-3.5" />
+            View awards <ArrowRight className="w-3.5 h-3.5" />
           </span>
         </button>
+      </section>
+
+      {/* Scan to Play on Mobile & Laptop Section */}
+      <section className="glass-panel rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-8">
+        <div className="space-y-4 max-w-xl text-center md:text-left">
+          <p className="text-xs font-medium text-teal-300 inline-flex items-center gap-1.5">
+            <Smartphone className="w-4 h-4" />
+            Cross-device play
+          </p>
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white">
+            Scan QR to play on mobile or laptop
+          </h2>
+          <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+            Point your phone camera at this QR code to launch CashQuest instantly on mobile, or copy
+            the link to share with friends for live 1v1 ATM duels.
+          </p>
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-1">
+            <button
+              type="button"
+              onClick={handleCopyPlayUrl}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/[0.08] border border-white/15 text-sm font-medium text-white hover:bg-white/[0.14] transition-colors min-h-[44px] cursor-pointer"
+            >
+              {copiedUrl ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+              {copiedUrl ? 'Link Copied' : 'Copy Play Link'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('leaderboard')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl glass-interactive text-sm font-medium text-emerald-200 min-h-[44px] cursor-pointer"
+            >
+              Get Verified Certificate
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center gap-2.5 shrink-0">
+          <QrCodeCanvas value={playUrl} size={160} label="Scan QR code to open CashQuest" />
+          <span className="text-[11px] font-mono text-slate-400">CashQuest · Powered by Kapil</span>
+        </div>
       </section>
 
       {/* Supported Denomination Strip */}

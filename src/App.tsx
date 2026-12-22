@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { DispenserLab } from './components/DispenserLab';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -7,6 +7,8 @@ import { LeaderboardView } from './components/LeaderboardView';
 import { MultiplayerArena } from './components/MultiplayerArena';
 import { Navbar } from './components/Navbar';
 import { SoloArena } from './components/SoloArena';
+import { VerifyCertificateView } from './components/VerifyCertificateView';
+import type { CodeLanguage } from './lib/codeSolutions';
 import {
   auth,
   ensureUserProfile,
@@ -15,10 +17,25 @@ import {
   signInWithGoogle,
   signOutUser,
 } from './lib/firebase';
+import {
+  computeMergedStats,
+  loadLocalProgress,
+  parseVerifyParams,
+  saveLocalProgress,
+  type LocalProgress,
+  type ParsedVerification,
+} from './lib/progression';
 import { soundEngine } from './lib/sound';
 import type { AppView, Difficulty, UserProfile } from './types/game';
 
 export default function App() {
+  const [verification, setVerification] = useState<ParsedVerification | null>(() => {
+    if (typeof window !== 'undefined') {
+      return parseVerifyParams(window.location.search);
+    }
+    return null;
+  });
+
   const [activeView, setActiveView] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -38,9 +55,29 @@ export default function App() {
 
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [localProgress, setLocalProgress] = useState<LocalProgress>(() => loadLocalProgress());
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
+
+  const stats = useMemo(
+    () => computeMergedStats(profile, localProgress),
+    [localProgress, profile],
+  );
+
+  const recipientName = useMemo(() => {
+    if (localProgress.certRecipientName.trim()) return localProgress.certRecipientName;
+    if (user?.displayName) return user.displayName;
+    return 'CashQuest Challenger';
+  }, [localProgress.certRecipientName, user?.displayName]);
+
+  const updateLocalProgress = useCallback((updater: (prev: LocalProgress) => LocalProgress) => {
+    setLocalProgress((prev) => {
+      const next = updater(prev);
+      saveLocalProgress(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -48,7 +85,8 @@ export default function App() {
       setAuthLoading(false);
       if (nextUser) {
         try {
-          const loaded = (await ensureUserProfile(nextUser)) ?? (await fetchUserProfile(nextUser.uid));
+          const loaded =
+            (await ensureUserProfile(nextUser)) ?? (await fetchUserProfile(nextUser.uid));
           setProfile(loaded);
         } catch {
           setProfile(null);
@@ -85,6 +123,35 @@ export default function App() {
     setMuted(soundEngine.toggleMute());
   }, []);
 
+  const handleLanguageViewed = useCallback(
+    (lang: CodeLanguage) => {
+      updateLocalProgress((prev) =>
+        prev.languagesViewed.includes(lang)
+          ? prev
+          : { ...prev, languagesViewed: [...prev.languagesViewed, lang] },
+      );
+    },
+    [updateLocalProgress],
+  );
+
+  const handleAllTestsPassed = useCallback(() => {
+    updateLocalProgress((prev) => ({
+      ...prev,
+      testsPassedAll: true,
+      testsRunCount: prev.testsRunCount + 1,
+    }));
+  }, [updateLocalProgress]);
+
+  const handleChangeRecipientName = useCallback(
+    (name: string) => {
+      updateLocalProgress((prev) => ({
+        ...prev,
+        certRecipientName: name.slice(0, 48),
+      }));
+    },
+    [updateLocalProgress],
+  );
+
   const handleSaveSoloResult = useCallback(
     async (result: {
       mode: 'solo_sprint' | 'solo_streak';
@@ -95,12 +162,19 @@ export default function App() {
       bestStreak: number;
       outcome: 'completed';
     }) => {
+      updateLocalProgress((prev) => ({
+        ...prev,
+        localScore: prev.localScore + result.score,
+        localMatches: prev.localMatches + 1,
+        localOptimalClears: prev.localOptimalClears + result.optimalRounds,
+        localBestStreak: Math.max(prev.localBestStreak, result.bestStreak),
+      }));
       if (!user) return;
       await recordMatchResult({ user, ...result });
       const refreshed = await fetchUserProfile(user.uid);
       setProfile(refreshed);
     },
-    [user],
+    [updateLocalProgress, user],
   );
 
   const handleSaveDuelResult = useCallback(
@@ -114,13 +188,33 @@ export default function App() {
       outcome: 'victory' | 'defeat' | 'draw';
       opponentName: string | null;
     }) => {
+      updateLocalProgress((prev) => ({
+        ...prev,
+        localScore: prev.localScore + result.score,
+        localMatches: prev.localMatches + 1,
+        localOptimalClears: prev.localOptimalClears + result.optimalRounds,
+        localBestStreak: Math.max(prev.localBestStreak, result.bestStreak),
+        localDuelWins: result.outcome === 'victory' ? prev.localDuelWins + 1 : prev.localDuelWins,
+      }));
       if (!user) return;
       await recordMatchResult({ user, ...result });
       const refreshed = await fetchUserProfile(user.uid);
       setProfile(refreshed);
     },
-    [user],
+    [updateLocalProgress, user],
   );
+
+  const handleCloseVerification = useCallback(() => {
+    setVerification(null);
+    if (typeof window !== 'undefined' && window.location.search.includes('verify=')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  const handleOpenVerifyPreview = useCallback((verifySearch: string) => {
+    const parsed = parseVerifyParams(verifySearch);
+    if (parsed) setVerification(parsed);
+  }, []);
 
   return (
     <ErrorBoundary>
@@ -134,7 +228,10 @@ export default function App() {
         <div className="relative z-10 flex flex-col min-h-dvh">
           <Navbar
             activeView={activeView}
-            onNavigate={setActiveView}
+            onNavigate={(view) => {
+              setVerification(null);
+              setActiveView(view);
+            }}
             user={user}
             authLoading={authLoading}
             onSignIn={() => void handleSignIn()}
@@ -157,47 +254,69 @@ export default function App() {
               </div>
             )}
 
-            {activeView === 'home' && (
-              <HeroLanding
-                onNavigate={setActiveView}
-                bestSoloScore={profile?.totalScore ?? 0}
-                matchesPlayed={profile?.matchesPlayed ?? 0}
+            {verification ? (
+              <VerifyCertificateView
+                verification={verification}
+                onClose={handleCloseVerification}
               />
-            )}
+            ) : (
+              <>
+                {activeView === 'home' && (
+                  <HeroLanding
+                    onNavigate={setActiveView}
+                    bestSoloScore={stats.totalScore}
+                    matchesPlayed={stats.matchesPlayed}
+                    level={stats.level}
+                    xp={stats.xp}
+                  />
+                )}
 
-            {activeView === 'solo' && (
-              <SoloArena
-                user={user}
-                muted={muted}
-                onToggleMute={handleToggleMute}
-                onSaveResult={handleSaveSoloResult}
-                onRequireSignIn={() => void handleSignIn()}
-              />
-            )}
+                {activeView === 'solo' && (
+                  <SoloArena
+                    user={user}
+                    muted={muted}
+                    onToggleMute={handleToggleMute}
+                    onSaveResult={handleSaveSoloResult}
+                    onRequireSignIn={() => void handleSignIn()}
+                  />
+                )}
 
-            {activeView === 'multiplayer' && (
-              <MultiplayerArena
-                user={user}
-                initialRoomCode={initialRoomCode}
-                onSaveDuelResult={handleSaveDuelResult}
-              />
-            )}
+                {activeView === 'multiplayer' && (
+                  <MultiplayerArena
+                    user={user}
+                    initialRoomCode={initialRoomCode}
+                    onSaveDuelResult={handleSaveDuelResult}
+                  />
+                )}
 
-            {activeView === 'dispenser' && <DispenserLab />}
+                {activeView === 'dispenser' && (
+                  <DispenserLab
+                    onLanguageViewed={handleLanguageViewed}
+                    onAllTestsPassed={handleAllTestsPassed}
+                  />
+                )}
 
-            {activeView === 'leaderboard' && (
-              <LeaderboardView
-                user={user}
-                profile={profile}
-                onSignIn={() => void handleSignIn()}
-              />
+                {activeView === 'leaderboard' && (
+                  <LeaderboardView
+                    user={user}
+                    profile={profile}
+                    stats={stats}
+                    recipientName={recipientName}
+                    onChangeRecipientName={handleChangeRecipientName}
+                    onOpenVerifyPreview={handleOpenVerifyPreview}
+                    onSignIn={() => void handleSignIn()}
+                  />
+                )}
+              </>
             )}
           </main>
 
-          <footer className="hidden md:block border-t border-white/[0.06] py-6 text-xs text-slate-500">
+          <footer className="hidden md:block border-t border-white/[0.06] py-6 text-xs text-slate-400">
             <div className="max-w-7xl mx-auto px-6 lg:px-8 flex items-center justify-between gap-4">
-              <span>CashQuest · Minimum-notes ATM challenge</span>
-              <span className="font-mono tabular-nums">
+              <span>
+                CashQuest · <span className="text-white font-medium">Powered by Kapil</span>
+              </span>
+              <span className="font-mono tabular-nums text-slate-500">
                 2000 · 500 · 200 · 100 · 50 · 20 · 10 · 5 · 2 · 1
               </span>
             </div>

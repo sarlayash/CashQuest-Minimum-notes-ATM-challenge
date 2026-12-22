@@ -34,6 +34,7 @@ import {
   type SubmissionEvaluation,
 } from '../types/game';
 import { BanknoteCard } from './BanknoteCard';
+import { QrCodeCanvas } from './QrCodeCanvas';
 
 interface MultiplayerArenaProps {
   user: User | null;
@@ -655,14 +656,21 @@ export function MultiplayerArena({
                 Share the invite link or room code so another player can join this match live.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleCopyInvite}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl glass-interactive text-xs sm:text-sm font-medium text-white min-h-[44px] whitespace-nowrap cursor-pointer"
-            >
-              {copiedInvite ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-              {copiedInvite ? 'Link Copied' : 'Copy Invite Link'}
-            </button>
+            <div className="flex flex-col items-center gap-2 shrink-0">
+              <QrCodeCanvas
+                value={`${window.location.origin}${window.location.pathname}?room=${room.code}`}
+                size={112}
+                label={`Scan to join room ${room.code}`}
+              />
+              <button
+                type="button"
+                onClick={handleCopyInvite}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl glass-interactive text-xs font-medium text-white min-h-[38px] whitespace-nowrap cursor-pointer"
+              >
+                {copiedInvite ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedInvite ? 'Copied' : 'Copy Link'}
+              </button>
+            </div>
           </div>
 
           {errorMsg && (

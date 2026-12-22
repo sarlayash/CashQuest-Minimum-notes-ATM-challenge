@@ -1,0 +1,335 @@
+import type { UserProfile } from '../types/game';
+
+export interface LocalProgress {
+  testsPassedAll: boolean;
+  testsRunCount: number;
+  languagesViewed: string[];
+  localScore: number;
+  localMatches: number;
+  localOptimalClears: number;
+  localBestStreak: number;
+  localDuelWins: number;
+  certRecipientName: string;
+}
+
+const STORAGE_KEY = 'cashquest_progress_v1';
+
+const DEFAULT_PROGRESS: LocalProgress = {
+  testsPassedAll: false,
+  testsRunCount: 0,
+  languagesViewed: ['java'],
+  localScore: 0,
+  localMatches: 0,
+  localOptimalClears: 0,
+  localBestStreak: 0,
+  localDuelWins: 0,
+  certRecipientName: '',
+};
+
+export function loadLocalProgress(): LocalProgress {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PROGRESS };
+    const parsed = JSON.parse(raw) as Partial<LocalProgress>;
+    return {
+      testsPassedAll: Boolean(parsed.testsPassedAll),
+      testsRunCount: Math.max(0, Number(parsed.testsRunCount) || 0),
+      languagesViewed: Array.isArray(parsed.languagesViewed)
+        ? parsed.languagesViewed.filter((x): x is string => typeof x === 'string')
+        : ['java'],
+      localScore: Math.max(0, Number(parsed.localScore) || 0),
+      localMatches: Math.max(0, Number(parsed.localMatches) || 0),
+      localOptimalClears: Math.max(0, Number(parsed.localOptimalClears) || 0),
+      localBestStreak: Math.max(0, Number(parsed.localBestStreak) || 0),
+      localDuelWins: Math.max(0, Number(parsed.localDuelWins) || 0),
+      certRecipientName: typeof parsed.certRecipientName === 'string' ? parsed.certRecipientName.slice(0, 48) : '',
+    };
+  } catch {
+    return { ...DEFAULT_PROGRESS };
+  }
+}
+
+export function saveLocalProgress(next: LocalProgress): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export interface MergedStats {
+  totalScore: number;
+  matchesPlayed: number;
+  optimalClears: number;
+  bestStreak: number;
+  duelWins: number;
+  testsPassedAll: boolean;
+  testsRunCount: number;
+  languagesViewedCount: number;
+  xp: number;
+  level: number;
+  levelTitle: string;
+  currentLevelXp: number;
+  nextLevelXp: number;
+  levelProgressPct: number;
+}
+
+const LEVEL_TIERS = [
+  { level: 1, minXp: 0, title: 'Apprentice' },
+  { level: 2, minXp: 250, title: 'Cashier' },
+  { level: 3, minXp: 650, title: 'Dispenser' },
+  { level: 4, minXp: 1200, title: 'Tactician' },
+  { level: 5, minXp: 2000, title: 'Vault Analyst' },
+  { level: 6, minXp: 3200, title: 'Greedy Architect' },
+  { level: 7, minXp: 4800, title: 'Master Banker' },
+  { level: 8, minXp: 7000, title: 'Grandmaster' },
+];
+
+export function computeMergedStats(profile: UserProfile | null, local: LocalProgress): MergedStats {
+  const totalScore = Math.max(profile?.totalScore ?? 0, local.localScore);
+  const matchesPlayed = Math.max(profile?.matchesPlayed ?? 0, local.localMatches);
+  const optimalClears = Math.max(profile?.optimalClears ?? 0, local.localOptimalClears);
+  const bestStreak = Math.max(profile?.bestStreak ?? 0, local.localBestStreak);
+  const duelWins = Math.max(profile?.duelWins ?? 0, local.localDuelWins);
+  const languagesViewedCount = new Set(local.languagesViewed).size;
+
+  const xp =
+    Math.round(totalScore * 0.25) +
+    matchesPlayed * 40 +
+    optimalClears * 20 +
+    bestStreak * 30 +
+    duelWins * 120 +
+    (local.testsPassedAll ? 150 : 0) +
+    Math.min(languagesViewedCount, 4) * 25;
+
+  let tierIdx = 0;
+  for (let i = LEVEL_TIERS.length - 1; i >= 0; i -= 1) {
+    if (xp >= LEVEL_TIERS[i].minXp) {
+      tierIdx = i;
+      break;
+    }
+  }
+  const currentTier = LEVEL_TIERS[tierIdx];
+  const nextTier = LEVEL_TIERS[tierIdx + 1];
+  const currentLevelXp = xp - currentTier.minXp;
+  const span = nextTier ? nextTier.minXp - currentTier.minXp : 1000;
+  const levelProgressPct = nextTier ? Math.min(100, Math.round((currentLevelXp / span) * 100)) : 100;
+
+  return {
+    totalScore,
+    matchesPlayed,
+    optimalClears,
+    bestStreak,
+    duelWins,
+    testsPassedAll: local.testsPassedAll,
+    testsRunCount: local.testsRunCount,
+    languagesViewedCount,
+    xp,
+    level: currentTier.level,
+    levelTitle: currentTier.title,
+    currentLevelXp,
+    nextLevelXp: nextTier ? nextTier.minXp : currentTier.minXp,
+    levelProgressPct,
+  };
+}
+
+export interface BadgeItem {
+  id: string;
+  title: string;
+  description: string;
+  tier: 'bronze' | 'silver' | 'gold' | 'emerald';
+  unlocked: boolean;
+  progressText: string;
+  xpBonus: number;
+}
+
+export function evaluateBadges(stats: MergedStats): BadgeItem[] {
+  return [
+    {
+      id: 'first-dispense',
+      title: 'First Dispense',
+      description: 'Complete your first solo or multiplayer ATM match.',
+      tier: 'bronze',
+      unlocked: stats.matchesPlayed >= 1,
+      progressText: `${Math.min(stats.matchesPlayed, 1)}/1 match`,
+      xpBonus: 40,
+    },
+    {
+      id: 'test-verifier',
+      title: 'Test Suite Verifier',
+      description: 'Run and pass all 8 ATM problem test cases.',
+      tier: 'silver',
+      unlocked: stats.testsPassedAll,
+      progressText: stats.testsPassedAll ? '8/8 passed' : 'Run suite in Learn',
+      xpBonus: 150,
+    },
+    {
+      id: 'polyglot-reader',
+      title: 'Polyglot Engineer',
+      description: 'Inspect complete solutions in all 4 languages (C, C++, Java, Python).',
+      tier: 'silver',
+      unlocked: stats.languagesViewedCount >= 4,
+      progressText: `${Math.min(stats.languagesViewedCount, 4)}/4 languages`,
+      xpBonus: 100,
+    },
+    {
+      id: 'optimal-streak-5',
+      title: 'Greedy Tactician',
+      description: 'Chain 5 consecutive optimal minimum-notes withdrawals.',
+      tier: 'gold',
+      unlocked: stats.bestStreak >= 5,
+      progressText: `${Math.min(stats.bestStreak, 5)}/5 streak`,
+      xpBonus: 150,
+    },
+    {
+      id: 'optimal-15',
+      title: 'Zero Waste Vault',
+      description: 'Clear 15 total rounds using the exact minimum note count.',
+      tier: 'gold',
+      unlocked: stats.optimalClears >= 15,
+      progressText: `${Math.min(stats.optimalClears, 15)}/15 clears`,
+      xpBonus: 300,
+    },
+    {
+      id: 'duel-winner',
+      title: 'Arena Duelist',
+      description: 'Win a live 1v1 multiplayer Speed Duel.',
+      tier: 'emerald',
+      unlocked: stats.duelWins >= 1,
+      progressText: `${Math.min(stats.duelWins, 1)}/1 duel win`,
+      xpBonus: 120,
+    },
+    {
+      id: 'xp-thousand',
+      title: 'Vault Master',
+      description: 'Reach 1,200 total XP (Level 4 Tactician).',
+      tier: 'emerald',
+      unlocked: stats.xp >= 1200,
+      progressText: `${Math.min(stats.xp, 1200)}/1200 XP`,
+      xpBonus: 200,
+    },
+    {
+      id: 'streak-10',
+      title: 'Unstoppable Cascade',
+      description: 'Achieve a 10-round optimal note streak.',
+      tier: 'emerald',
+      unlocked: stats.bestStreak >= 10,
+      progressText: `${Math.min(stats.bestStreak, 10)}/10 streak`,
+      xpBonus: 300,
+    },
+  ];
+}
+
+// Deterministic FNV-1a checksum so QR verification URLs can be validated client-side
+export function computeCertChecksum(payload: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < payload.length; i += 1) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  const unsigned = hash >>> 0;
+  return unsigned.toString(36).toUpperCase().padStart(7, '0').slice(0, 7);
+}
+
+export interface CertificateData {
+  id: string;
+  name: string;
+  level: number;
+  levelTitle: string;
+  xp: number;
+  optimalClears: number;
+  badgesUnlocked: number;
+  issuedOn: string;
+  sig: string;
+  verifyUrl: string;
+}
+
+export function buildCertificate(
+  name: string,
+  stats: MergedStats,
+  badgesUnlocked: number,
+  baseUrl: string,
+  issuedOn?: string,
+): CertificateData {
+  const safeName = (name.trim() || 'CashQuest Challenger').slice(0, 48);
+  const dateStr = issuedOn ?? new Date().toISOString().slice(0, 10);
+  const core = `${safeName}|${stats.level}|${stats.xp}|${stats.optimalClears}|${badgesUnlocked}|${dateStr}|KAPIL`;
+  const sig = computeCertChecksum(core);
+  const id = `CQ-${stats.level}${sig}`;
+
+  const params = new URLSearchParams({
+    verify: id,
+    name: safeName,
+    lvl: String(stats.level),
+    xp: String(stats.xp),
+    opt: String(stats.optimalClears),
+    bdg: String(badgesUnlocked),
+    dt: dateStr,
+    sig,
+  });
+
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  return {
+    id,
+    name: safeName,
+    level: stats.level,
+    levelTitle: stats.levelTitle,
+    xp: stats.xp,
+    optimalClears: stats.optimalClears,
+    badgesUnlocked,
+    issuedOn: dateStr,
+    sig,
+    verifyUrl: `${cleanBase}/?${params.toString()}`,
+  };
+}
+
+export interface ParsedVerification {
+  id: string;
+  name: string;
+  level: number;
+  levelTitle: string;
+  xp: number;
+  optimalClears: number;
+  badgesUnlocked: number;
+  issuedOn: string;
+  sig: string;
+  valid: boolean;
+}
+
+export function parseVerifyParams(search: string): ParsedVerification | null {
+  const params = new URLSearchParams(search);
+  const id = params.get('verify');
+  if (!id) return null;
+
+  const name = (params.get('name') ?? 'Unknown').slice(0, 48);
+  const level = Math.max(1, Math.min(8, Number(params.get('lvl')) || 1));
+  const xp = Math.max(0, Number(params.get('xp')) || 0);
+  const optimalClears = Math.max(0, Number(params.get('opt')) || 0);
+  const badgesUnlocked = Math.max(0, Number(params.get('bdg')) || 0);
+  const issuedOn = (params.get('dt') ?? '').slice(0, 10);
+  const sig = (params.get('sig') ?? '').toUpperCase();
+
+  const expectedCore = `${name}|${level}|${xp}|${optimalClears}|${badgesUnlocked}|${issuedOn}|KAPIL`;
+  const expectedSig = computeCertChecksum(expectedCore);
+  const expectedId = `CQ-${level}${expectedSig}`;
+  const valid = sig === expectedSig && id === expectedId;
+  const tier = LEVEL_TIERS.find((t) => t.level === level) ?? LEVEL_TIERS[0];
+
+  return {
+    id,
+    name,
+    level,
+    levelTitle: tier.title,
+    xp,
+    optimalClears,
+    badgesUnlocked,
+    issuedOn,
+    sig,
+    valid,
+  };
+}
+
+export function getShareBaseUrl(): string {
+  if (typeof window === 'undefined') return 'https://cashquest.app';
+  return `${window.location.origin}${window.location.pathname.replace(/\/+$/, '')}`;
+}

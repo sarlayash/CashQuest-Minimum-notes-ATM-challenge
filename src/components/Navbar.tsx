@@ -17,8 +17,8 @@ const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
   { id: 'home', label: 'Home' },
   { id: 'solo', label: 'Solo Play' },
   { id: 'multiplayer', label: 'Multiplayer' },
-  { id: 'dispenser', label: 'Dispenser' },
-  { id: 'leaderboard', label: 'Leaderboard' },
+  { id: 'dispenser', label: 'Learn' },
+  { id: 'leaderboard', label: 'Ranks & XP' },
 ];
 
 export function Navbar({
