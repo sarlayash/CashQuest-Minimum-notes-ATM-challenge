@@ -96,7 +96,7 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, x
                 className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl glass-interactive text-emerald-200 font-medium text-sm min-h-[48px] whitespace-nowrap cursor-pointer"
               >
                 <PlayCircle className="w-4 h-4" />
-                Watch 3-Min Intro
+                Watch Intro Guide
               </button>
             </div>
 
@@ -243,7 +243,7 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, x
         </button>
       </section>
 
-      {/* Animated 180-Second Bilingual Intro Video */}
+      {/* Animated Bilingual Intro Video (Dynamic Full-Sentence Duration) */}
       <IntroVideoPlayer />
 
       {/* Founder Note from Kapil */}

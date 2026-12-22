@@ -17,10 +17,12 @@ import {
 } from 'lucide-react';
 import {
   INTRO_CHAPTERS,
-  TOTAL_INTRO_SECONDS,
+  buildChapterQueue,
   formatSeconds,
-  getChapterForSecond,
-  speakChapter,
+  getChapterDuration,
+  getChapterStartSec,
+  getTotalDuration,
+  pickVoice,
   stopSpeech,
   type IntroChapter,
   type VoiceLanguage,
@@ -44,7 +46,7 @@ function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; loca
         <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-3xl overflow-hidden border border-emerald-400/35 shadow-[0_0_50px_-10px_rgba(16,185,129,0.5)] animate-float-slow">
           <img
             src={EMBLEM_IMAGE}
-            alt="CashQuest glass emblem"
+            alt="CashQuest logo"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover"
           />
@@ -53,11 +55,9 @@ function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; loca
           <p className="font-mono text-xs tracking-widest text-emerald-300 uppercase">
             Powered by Kapil
           </p>
-          <h3 className="font-display text-3xl sm:text-5xl font-semibold text-white">
-            CashQuest
-          </h3>
+          <h3 className="font-display text-3xl sm:text-5xl font-semibold text-white">CashQuest</h3>
           <p className="text-sm sm:text-base text-slate-300 max-w-md">
-            Interactive guide · How to enroll, play, duel live, and earn verified certificates
+            Interactive guide · Sentence-by-sentence English &amp; Hindi narration
           </p>
         </div>
       </div>
@@ -94,7 +94,7 @@ function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; loca
             'Global leaderboard scores',
             'Cross-device XP & Level progress',
             'Personal match history log',
-            'QR-verified achievement certificates',
+            'QR-verified certificates & LOR',
           ].map((item, idx) => (
             <div
               key={item}
@@ -160,9 +160,7 @@ function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; loca
       <div className="w-full max-w-xl mx-auto space-y-2.5 font-mono text-xs sm:text-sm tabular-nums">
         <div className="flex items-center justify-between text-slate-400 pb-1 border-b border-white/10">
           <span>Greedy Cascade for 2,753</span>
-          <span className="text-emerald-300 font-semibold">
-            {Math.min(step + 1, 6)} / 6 notes
-          </span>
+          <span className="text-emerald-300 font-semibold">{Math.min(step + 1, 6)} / 6 notes</span>
         </div>
         {cascade.map((row, idx) => {
           const shown = idx <= step;
@@ -227,8 +225,8 @@ function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; loca
   }
 
   if (chapter.id === 5) {
-    const p1 = Math.min(100, Math.round(localProgress * 125));
-    const p2 = Math.min(100, Math.round(localProgress * 95));
+    const p1 = Math.min(100, Math.round(localProgress * 120));
+    const p2 = Math.min(100, Math.round(localProgress * 92));
     return (
       <div className="w-full max-w-2xl mx-auto space-y-4">
         <div className="flex items-center justify-center gap-2 text-xs font-mono text-teal-300">
@@ -266,17 +264,13 @@ function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; loca
   if (chapter.id === 6) {
     return (
       <div className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-8">
-        <div className="relative">
-          <QrCodeCanvas value={getShareBaseUrl()} size={144} label="Scan to play CashQuest" />
-        </div>
+        <QrCodeCanvas value={getShareBaseUrl()} size={144} label="Scan to play CashQuest" />
         <div className="space-y-2.5 max-w-xs text-center sm:text-left">
           <p className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-300">
             <Smartphone className="w-4 h-4" />
             Instant cross-device join
           </p>
-          <p className="font-display text-2xl font-semibold text-white">
-            Scan on mobile or laptop
-          </p>
+          <p className="font-display text-2xl font-semibold text-white">Scan on mobile or laptop</p>
           <p className="text-xs text-slate-300 leading-relaxed">
             Point any phone camera at the Home or Multiplayer QR code to jump directly into the live game.
           </p>
@@ -368,13 +362,13 @@ function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; loca
     <div className="w-full max-w-2xl mx-auto rounded-3xl border border-emerald-400/35 bg-gradient-to-br from-[#07111a] to-[#071813] p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-6">
       <div className="space-y-2 text-center sm:text-left">
         <p className="font-mono text-[11px] text-emerald-300 uppercase tracking-widest">
-          Verified Certificate
+          Verified Certificate &amp; LOR
         </p>
         <p className="font-display text-2xl sm:text-3xl font-semibold text-white">
           Powered by Kapil
         </p>
         <p className="text-xs text-slate-300 max-w-sm">
-          Download your high-res PNG certificate with checksum ID and scannable QR verification.
+          Download logo-enriched PNG badges, certificates, and your Letter of Recommendation with QR verification.
         </p>
       </div>
       <QrCodeCanvas value={getShareBaseUrl()} size={118} label="Verify certificate QR" />
@@ -385,107 +379,238 @@ function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; loca
 export function IntroVideoPlayer() {
   const clock = useLiveClock();
   const [isPlaying, setIsPlaying] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+  const [finished, setFinished] = useState(false);
+  const [chapterIndex, setChapterIndex] = useState(0);
+  const [activeSegmentIdx, setActiveSegmentIdx] = useState(0);
+  const [activeLangSpeaking, setActiveLangSpeaking] = useState<'en' | 'hi' | null>(null);
+  const [chapterProgress, setChapterProgress] = useState(0);
+
   const [voiceLang, setVoiceLang] = useState<VoiceLanguage>('both');
   const [rate, setRate] = useState(1);
   const [muted, setMuted] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  const lastSpokenChapterRef = useRef<number>(-1);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const runTokenRef = useRef(0);
+  const stepTimerRef = useRef<number | null>(null);
+  const keepAliveRef = useRef<number | null>(null);
+  const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
 
-  const activeChapter = useMemo(() => getChapterForSecond(elapsed), [elapsed]);
-  const chapterProgress = Math.max(
-    0,
-    Math.min(1, (elapsed - activeChapter.startSec) / activeChapter.durationSec),
-  );
+  const activeChapter = INTRO_CHAPTERS[chapterIndex] ?? INTRO_CHAPTERS[0];
+  const totalDuration = useMemo(() => getTotalDuration(voiceLang), [voiceLang]);
+  const elapsedDisplay = useMemo(() => {
+    const base = getChapterStartSec(chapterIndex, voiceLang);
+    return base + chapterProgress * getChapterDuration(activeChapter, voiceLang);
+  }, [activeChapter, chapterIndex, chapterProgress, voiceLang]);
 
-  // Stop speech on unmount
-  useEffect(() => {
-    return () => {
-      stopSpeech();
-    };
+  const clearTimers = useCallback(() => {
+    if (stepTimerRef.current !== null) {
+      window.clearTimeout(stepTimerRef.current);
+      stepTimerRef.current = null;
+    }
+    if (keepAliveRef.current !== null) {
+      window.clearInterval(keepAliveRef.current);
+      keepAliveRef.current = null;
+    }
   }, []);
 
-  // Playback timer loop (smooth 100ms tick)
-  useEffect(() => {
-    if (!isPlaying) return;
-    const id = window.setInterval(() => {
-      setElapsed((prev) => {
-        const next = prev + 0.1 * rate;
-        if (next >= TOTAL_INTRO_SECONDS) {
-          setIsPlaying(false);
-          stopSpeech();
-          return TOTAL_INTRO_SECONDS;
-        }
-        return next;
-      });
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [isPlaying, rate]);
+  const cancelPlayback = useCallback(() => {
+    runTokenRef.current += 1;
+    clearTimers();
+    activeUtterRef.current = null;
+    stopSpeech();
+    setActiveLangSpeaking(null);
+  }, [clearTimers]);
 
-  // Speak chapter voiceover whenever chapter transitions during playback
+  // Preload voices cleanly on mount
   useEffect(() => {
-    if (!isPlaying) return;
-    if (lastSpokenChapterRef.current !== activeChapter.id) {
-      lastSpokenChapterRef.current = activeChapter.id;
-      speakChapter(activeChapter, voiceLang, rate, muted);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+      const handler = () => window.speechSynthesis.getVoices();
+      window.speechSynthesis.addEventListener?.('voiceschanged', handler);
+      return () => {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', handler);
+        cancelPlayback();
+      };
     }
-  }, [activeChapter, isPlaying, muted, rate, voiceLang]);
+    return () => cancelPlayback();
+  }, [cancelPlayback]);
+
+  // Speech-event-driven sentence sequencer: NEVER interrupts English or Hindi mid-sentence!
+  const playChapterFrom = useCallback(
+    (chapIdx: number, mode: VoiceLanguage, playbackRate: number, isMuted: boolean) => {
+      cancelPlayback();
+      const myToken = runTokenRef.current;
+      const chapter = INTRO_CHAPTERS[chapIdx];
+      if (!chapter) {
+        setIsPlaying(false);
+        setFinished(true);
+        setChapterProgress(1);
+        return;
+      }
+
+      setChapterIndex(chapIdx);
+      setFinished(false);
+      setChapterProgress(0);
+      setActiveSegmentIdx(0);
+
+      const queue = buildChapterQueue(chapter, mode);
+      const canSpeak = !isMuted && typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+      // Chrome long-speech resume keepalive
+      if (canSpeak) {
+        keepAliveRef.current = window.setInterval(() => {
+          if (runTokenRef.current !== myToken) return;
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+        }, 4000);
+      }
+
+      const advanceChapterAfterPause = () => {
+        if (runTokenRef.current !== myToken) return;
+        setChapterProgress(1);
+        setActiveLangSpeaking(null);
+        stepTimerRef.current = window.setTimeout(() => {
+          if (runTokenRef.current !== myToken) return;
+          if (chapIdx + 1 >= INTRO_CHAPTERS.length) {
+            clearTimers();
+            setIsPlaying(false);
+            setFinished(true);
+            setChapterIndex(INTRO_CHAPTERS.length - 1);
+            setChapterProgress(1);
+          } else {
+            playChapterFrom(chapIdx + 1, mode, playbackRate, isMuted);
+          }
+        }, 550);
+      };
+
+      const runStep = (qIdx: number) => {
+        if (runTokenRef.current !== myToken) return;
+        if (qIdx >= queue.length) {
+          advanceChapterAfterPause();
+          return;
+        }
+
+        const step = queue[qIdx];
+        setActiveSegmentIdx(step.segmentIndex);
+        setActiveLangSpeaking(step.lang);
+        setChapterProgress(qIdx / Math.max(queue.length, 1));
+
+        // Reading-time fallback if muted or speechSynthesis unavailable
+        if (!canSpeak) {
+          const words = step.text.split(/\s+/).length;
+          const ms = Math.max(3200, Math.round((words / 2.2) * 1000 / playbackRate));
+          stepTimerRef.current = window.setTimeout(() => runStep(qIdx + 1), ms);
+          return;
+        }
+
+        const utter = new SpeechSynthesisUtterance(step.text);
+        const voice = pickVoice(step.lang);
+        utter.lang = voice?.lang ?? (step.lang === 'hi' ? 'hi-IN' : 'en-IN');
+        if (voice) utter.voice = voice;
+        // Clear, comfortable narration speed
+        utter.rate = Math.max(0.75, Math.min(1.5, playbackRate * (step.lang === 'hi' ? 0.94 : 0.98)));
+        utter.pitch = 1.0;
+
+        // Retain reference so Chromium does not garbage-collect the utterance before onend fires
+        activeUtterRef.current = utter;
+
+        let settled = false;
+        const finishStep = (extraPauseMs: number) => {
+          if (settled || runTokenRef.current !== myToken) return;
+          settled = true;
+          activeUtterRef.current = null;
+          if (stepTimerRef.current !== null) {
+            window.clearTimeout(stepTimerRef.current);
+            stepTimerRef.current = null;
+          }
+          setChapterProgress((qIdx + 1) / Math.max(queue.length, 1));
+          stepTimerRef.current = window.setTimeout(() => runStep(qIdx + 1), extraPauseMs);
+        };
+
+        utter.onend = () => finishStep(step.lang === 'en' && mode === 'both' ? 350 : 420);
+        utter.onerror = () => {
+          if (settled || runTokenRef.current !== myToken) return;
+          if (stepTimerRef.current !== null) {
+            window.clearTimeout(stepTimerRef.current);
+            stepTimerRef.current = null;
+          }
+          // Graceful fallback wait so caption remains readable even if a voice pack fails
+          const fallbackMs = Math.max(3500, Math.round((step.text.split(/\s+/).length / 2.4) * 1000));
+          stepTimerRef.current = window.setTimeout(() => finishStep(250), fallbackMs);
+        };
+
+        window.speechSynthesis.speak(utter);
+
+        // Hard safety fallback (very generous: 60s per single sentence) only if browser never emits onend
+        stepTimerRef.current = window.setTimeout(() => {
+          if (!settled && runTokenRef.current === myToken && !window.speechSynthesis.speaking) {
+            finishStep(250);
+          }
+        }, 60000);
+      };
+
+      // Small delay after cancel() avoids a Chromium bug where the first utterance is dropped or clipped
+      stepTimerRef.current = window.setTimeout(() => runStep(0), canSpeak ? 80 : 0);
+    },
+    [cancelPlayback, clearTimers],
+  );
 
   const handleTogglePlay = useCallback(() => {
-    setIsPlaying((prev) => {
-      const next = !prev;
-      if (next) {
-        if (elapsed >= TOTAL_INTRO_SECONDS - 0.2) {
-          setElapsed(0);
-          lastSpokenChapterRef.current = -1;
-        } else {
-          lastSpokenChapterRef.current = activeChapter.id;
-          speakChapter(activeChapter, voiceLang, rate, muted);
-        }
-      } else {
-        stopSpeech();
-      }
-      return next;
-    });
-  }, [activeChapter, elapsed, muted, rate, voiceLang]);
+    if (isPlaying) {
+      cancelPlayback();
+      setIsPlaying(false);
+    } else {
+      const startIdx = finished ? 0 : chapterIndex;
+      setIsPlaying(true);
+      playChapterFrom(startIdx, voiceLang, rate, muted);
+    }
+  }, [cancelPlayback, chapterIndex, finished, isPlaying, muted, playChapterFrom, rate, voiceLang]);
 
   const handleRestart = () => {
-    setElapsed(0);
-    lastSpokenChapterRef.current = -1;
     setIsPlaying(true);
+    playChapterFrom(0, voiceLang, rate, muted);
   };
 
-  const handleJumpTo = (sec: number) => {
-    const clamped = Math.max(0, Math.min(TOTAL_INTRO_SECONDS, sec));
-    setElapsed(clamped);
-    const targetChapter = getChapterForSecond(clamped);
-    lastSpokenChapterRef.current = targetChapter.id;
+  const handleJumpChapter = (idx: number) => {
+    const clamped = Math.max(0, Math.min(INTRO_CHAPTERS.length - 1, idx));
     if (isPlaying) {
-      speakChapter(targetChapter, voiceLang, rate, muted);
+      playChapterFrom(clamped, voiceLang, rate, muted);
     } else {
-      stopSpeech();
+      cancelPlayback();
+      setChapterIndex(clamped);
+      setActiveSegmentIdx(0);
+      setChapterProgress(0);
+      setFinished(false);
     }
   };
 
   const handleLanguageChange = (nextLang: VoiceLanguage) => {
     setVoiceLang(nextLang);
     if (isPlaying) {
-      speakChapter(activeChapter, nextLang, rate, muted);
+      playChapterFrom(chapterIndex, nextLang, rate, muted);
+    } else {
+      cancelPlayback();
+      setActiveSegmentIdx(0);
+      setChapterProgress(0);
+    }
+  };
+
+  const handleRateChange = () => {
+    const nextRate = rate === 1 ? 1.2 : rate === 1.2 ? 1.4 : 1;
+    setRate(nextRate);
+    if (isPlaying) {
+      playChapterFrom(chapterIndex, voiceLang, nextRate, muted);
     }
   };
 
   const handleToggleMute = () => {
-    setMuted((prev) => {
-      const next = !prev;
-      if (next) {
-        stopSpeech();
-      } else if (isPlaying) {
-        speakChapter(activeChapter, voiceLang, rate, false);
-      }
-      return next;
-    });
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    if (isPlaying) {
+      playChapterFrom(chapterIndex, voiceLang, rate, nextMuted);
+    }
   };
 
   const handleToggleFullscreen = () => {
@@ -501,15 +626,17 @@ export function IntroVideoPlayer() {
     }
   };
 
+  const activeSegment = activeChapter.segments[activeSegmentIdx] ?? activeChapter.segments[0];
+
   return (
     <section id="intro-video" className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="space-y-1">
           <p className="text-xs font-medium text-emerald-300">
-            Animated 3-minute walkthrough · English & Hindi voice
+            Complete sentence-by-sentence walkthrough · English then हिन्दी
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white">
-            How to enroll & play CashQuest
+            How to enroll &amp; play CashQuest
           </h2>
         </div>
 
@@ -519,7 +646,7 @@ export function IntroVideoPlayer() {
             [
               { id: 'en', label: 'English' },
               { id: 'hi', label: 'हिन्दी' },
-              { id: 'both', label: 'EN + हिन्दी' },
+              { id: 'both', label: 'EN → हिन्दी' },
             ] as const
           ).map((item) => (
             <button
@@ -545,7 +672,7 @@ export function IntroVideoPlayer() {
         }`}
       >
         {/* 16:9 Animated Stage */}
-        <div className="relative min-h-[340px] sm:min-h-[410px] flex-1 bg-[#05090E] overflow-hidden flex flex-col justify-between p-5 sm:p-8">
+        <div className="relative min-h-[360px] sm:min-h-[430px] flex-1 bg-[#05090E] overflow-hidden flex flex-col justify-between p-5 sm:p-8">
           <img
             src={VAULT_IMAGE}
             alt="Vault studio backdrop"
@@ -562,7 +689,9 @@ export function IntroVideoPlayer() {
             <span className="text-slate-300 truncate">
               {String(activeChapter.id + 1).padStart(2, '0')}/10 ·{' '}
               <span className="text-white font-sans font-medium">
-                {voiceLang === 'hi' ? activeChapter.titleHi : activeChapter.titleEn}
+                {voiceLang === 'hi' || activeLangSpeaking === 'hi'
+                  ? activeChapter.titleHi
+                  : activeChapter.titleEn}
               </span>
             </span>
             <span className="text-emerald-300 whitespace-nowrap shrink-0 hidden sm:inline">
@@ -575,16 +704,36 @@ export function IntroVideoPlayer() {
             <ChapterVisual chapter={activeChapter} localProgress={chapterProgress} />
           </div>
 
-          {/* Synced Bilingual Subtitles */}
-          <div className="relative z-10 max-w-3xl mx-auto w-full text-center space-y-1.5 bg-slate-950/75 backdrop-blur-md border border-white/[0.08] rounded-2xl px-4 py-3">
-            {(voiceLang === 'en' || voiceLang === 'both') && (
-              <p className="text-xs sm:text-sm text-white leading-relaxed">
-                {activeChapter.narrationEn}
+          {/* Active Sentence Bilingual Subtitles */}
+          <div className="relative z-10 max-w-3xl mx-auto w-full text-center space-y-2 bg-slate-950/80 backdrop-blur-md border border-white/[0.1] rounded-2xl px-4 sm:px-5 py-3.5">
+            {isPlaying && activeLangSpeaking && (
+              <p className="text-[11px] font-mono text-teal-300 tracking-wide">
+                {activeLangSpeaking === 'en' ? 'Speaking English' : 'हिन्दी में बोल रहे हैं'} · Sentence{' '}
+                {activeSegmentIdx + 1}/{activeChapter.segments.length}
               </p>
             )}
+
+            {(voiceLang === 'en' || voiceLang === 'both') && (
+              <p
+                className={`text-xs sm:text-sm leading-relaxed transition-opacity duration-200 ${
+                  activeLangSpeaking === 'hi' && voiceLang === 'both'
+                    ? 'text-slate-400'
+                    : 'text-white font-medium'
+                }`}
+              >
+                {activeSegment.en}
+              </p>
+            )}
+
             {(voiceLang === 'hi' || voiceLang === 'both') && (
-              <p className="text-xs sm:text-sm text-emerald-200 leading-relaxed">
-                {activeChapter.narrationHi}
+              <p
+                className={`text-xs sm:text-sm leading-relaxed transition-opacity duration-200 ${
+                  activeLangSpeaking === 'en' && voiceLang === 'both'
+                    ? 'text-emerald-200/55'
+                    : 'text-emerald-200 font-medium'
+                }`}
+              >
+                {activeSegment.hi}
               </p>
             )}
           </div>
@@ -592,23 +741,23 @@ export function IntroVideoPlayer() {
 
         {/* Timeline & Controls Bar */}
         <div className="bg-slate-950/90 border-t border-white/[0.08] px-4 sm:px-6 py-4 space-y-3">
-          {/* Interactive Scrubber */}
+          {/* Interactive Chapter Progress Bar */}
           <div className="flex items-center gap-3">
             <span className="font-mono text-xs text-slate-300 tabular-nums w-10">
-              {formatSeconds(elapsed)}
+              {formatSeconds(elapsedDisplay)}
             </span>
             <input
               type="range"
               min={0}
-              max={TOTAL_INTRO_SECONDS}
-              step={0.5}
-              value={elapsed}
-              aria-label="Intro video timeline"
-              onChange={(e) => handleJumpTo(Number(e.target.value))}
+              max={INTRO_CHAPTERS.length - 1}
+              step={1}
+              value={chapterIndex}
+              aria-label="Intro video chapter"
+              onChange={(e) => handleJumpChapter(Number(e.target.value))}
               className="flex-1 h-1.5 accent-emerald-400 cursor-pointer"
             />
             <span className="font-mono text-xs text-slate-400 tabular-nums w-10 text-right">
-              3:00
+              {formatSeconds(totalDuration)}
             </span>
           </div>
 
@@ -621,11 +770,11 @@ export function IntroVideoPlayer() {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-xs sm:text-sm hover:bg-emerald-400 transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
               >
                 {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
-                {isPlaying ? 'Pause' : elapsed >= TOTAL_INTRO_SECONDS ? 'Replay' : 'Play 3:00'}
+                {isPlaying ? 'Pause' : finished ? 'Replay' : `Play (${formatSeconds(totalDuration)})`}
               </button>
               <button
                 type="button"
-                onClick={() => handleJumpTo(elapsed - 18)}
+                onClick={() => handleJumpChapter(chapterIndex - 1)}
                 aria-label="Previous chapter"
                 className="w-10 h-10 rounded-xl glass-interactive flex items-center justify-center text-slate-200 cursor-pointer"
               >
@@ -633,7 +782,7 @@ export function IntroVideoPlayer() {
               </button>
               <button
                 type="button"
-                onClick={() => handleJumpTo(elapsed + 18)}
+                onClick={() => handleJumpChapter(chapterIndex + 1)}
                 aria-label="Next chapter"
                 className="w-10 h-10 rounded-xl glass-interactive flex items-center justify-center text-slate-200 cursor-pointer"
               >
@@ -652,7 +801,7 @@ export function IntroVideoPlayer() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : 1))}
+                onClick={handleRateChange}
                 className="px-3 py-2 rounded-xl glass-interactive font-mono text-xs text-slate-200 min-h-[40px] cursor-pointer"
               >
                 {rate}x
@@ -678,13 +827,13 @@ export function IntroVideoPlayer() {
 
           {/* Chapter Jump Rail */}
           <div className="flex gap-1.5 overflow-x-auto pb-1">
-            {INTRO_CHAPTERS.map((chap) => {
-              const active = chap.id === activeChapter.id;
+            {INTRO_CHAPTERS.map((chap, idx) => {
+              const active = idx === chapterIndex;
               return (
                 <button
                   key={chap.id}
                   type="button"
-                  onClick={() => handleJumpTo(chap.startSec)}
+                  onClick={() => handleJumpChapter(idx)}
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
                       ? 'bg-white/[0.14] text-white border border-emerald-400/40'
@@ -692,7 +841,7 @@ export function IntroVideoPlayer() {
                   }`}
                 >
                   <span className="font-mono text-emerald-300 mr-1.5">
-                    {formatSeconds(chap.startSec)}
+                    {formatSeconds(getChapterStartSec(idx, voiceLang))}
                   </span>
                   {voiceLang === 'hi' ? chap.titleHi : chap.titleEn}
                 </button>
