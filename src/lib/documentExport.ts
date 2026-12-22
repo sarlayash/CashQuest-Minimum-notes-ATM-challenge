@@ -233,10 +233,17 @@ export async function downloadBadgePng(
   triggerDownload(canvas, `${isDemo ? 'DEMO-' : ''}CashQuest-Badge-${badge.id}.png`);
 }
 
+export interface MockScorePrintRow {
+  label: string;
+  score: number;
+  total: number;
+}
+
 export async function downloadCertificatePng(
   cert: CertificateData,
   totalBadges: number,
   isDemo = false,
+  mockRows?: MockScorePrintRow[],
 ): Promise<void> {
   const width = 1600;
   const height = 1000;
@@ -328,11 +335,24 @@ export async function downloadCertificatePng(
     const x = 110 + idx * 260;
     ctx.fillStyle = '#94A3B8';
     ctx.font = '600 16px "JetBrains Mono", monospace';
-    ctx.fillText(m.label, x, 650);
+    ctx.fillText(m.label, x, 622);
     ctx.fillStyle = '#34D399';
     ctx.font = '700 30px "JetBrains Mono", monospace';
-    ctx.fillText(m.value, x, 695);
+    ctx.fillText(m.value, x, 665);
   });
+
+  // 5 Mock Tests real score strip
+  if (mockRows && mockRows.length > 0) {
+    const totalGot = mockRows.reduce((s, r) => s + r.score, 0);
+    const totalMax = mockRows.reduce((s, r) => s + r.total, 0);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = '600 16px "JetBrains Mono", monospace';
+    ctx.fillText(
+      `MOCK ASSESSMENTS:  ${mockRows.map((r, i) => `T${i + 1}: ${r.score}/${r.total}`).join('  ·  ')}  ·  TOTAL: ${totalGot}/${totalMax}`,
+      110,
+      726,
+    );
+  }
 
   // QR Code
   const qrDataUrl = await QRCode.toDataURL(cert.verifyUrl, {
@@ -383,6 +403,7 @@ export interface LorData {
   issuedOn: string;
   verifyUrl: string;
   sig: string;
+  mockRows?: MockScorePrintRow[];
 }
 
 export async function downloadLorPng(lor: LorData, isDemo = false): Promise<void> {
@@ -489,15 +510,45 @@ export async function downloadLorPng(lor: LorData, isDemo = false): Promise<void
     ctx.fillText(item.val, sx, y + 116);
   });
 
-  y += 230;
+  y += 210;
+
+  // Real 5 Mock Tests scorecard on LOR
+  if (lor.mockRows && lor.mockRows.length > 0) {
+    const totalGot = lor.mockRows.reduce((s, r) => s + r.score, 0);
+    const totalMax = lor.mockRows.reduce((s, r) => s + r.total, 0);
+    const pct = totalMax > 0 ? Math.round((totalGot / totalMax) * 100) : 0;
+
+    drawRoundedRect(ctx, 110, y, width - 220, 128, 20);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#2DD4BF';
+    ctx.font = '600 15px "JetBrains Mono", monospace';
+    ctx.fillText(`MOCK ASSESSMENT RESULTS (5 TESTS × 10 MCQs)  ·  TOTAL ${totalGot}/${totalMax} (${pct}%)`, 144, y + 38);
+
+    lor.mockRows.forEach((row, idx) => {
+      const mx = 144 + idx * 195;
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '500 14px "JetBrains Mono", monospace';
+      ctx.fillText(`TEST ${idx + 1}`, mx, y + 72);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 24px "JetBrains Mono", monospace';
+      ctx.fillText(`${row.score}/${row.total}`, mx, y + 104);
+    });
+
+    y += 168;
+  }
 
   ctx.fillStyle = '#CBD5E1';
-  ctx.font = '400 25px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '400 24px "Plus Jakarta Sans", sans-serif';
   const p3 = `They consistently demonstrated sound computational thinking: evaluating constraints up to 1,000,000, validating edge cases, and selecting optimal minimum-note breakdowns under live time pressure. ${lor.recipientName} also unlocked ${lor.badgesUnlocked} of ${lor.totalBadges} verified achievement badges and reviewed ${lor.stats.languagesViewedCount} of 4 language implementations.`;
-  y = wrapText(ctx, p3, 110, y, width - 220, 42) + 28;
+  y = wrapText(ctx, p3, 110, y, width - 220, 39) + 24;
 
   const p4 = `I wholeheartedly recommend ${lor.recipientName} for academic, internship, or software engineering opportunities requiring precision, algorithmic clarity, and calm execution under pressure.`;
-  y = wrapText(ctx, p4, 110, y, width - 220, 42) + 56;
+  y = wrapText(ctx, p4, 110, y, width - 220, 39) + 44;
 
   // Closing & Signature
   ctx.fillStyle = '#E2E8F0';

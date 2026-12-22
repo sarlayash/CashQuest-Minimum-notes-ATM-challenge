@@ -21,11 +21,13 @@ import {
 } from './lib/firebase';
 import {
   computeMergedStats,
+  evaluateCompletionGate,
   loadLocalProgress,
   parseVerifyParams,
   saveLocalProgress,
   type LocalProgress,
   type ParsedVerification,
+  type RequiredSectionId,
 } from './lib/progression';
 import { soundEngine } from './lib/sound';
 import type { AppView, Difficulty, UserProfile } from './types/game';
@@ -61,13 +63,17 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
   const [initialLabTab, setInitialLabTab] = useState<LabTab>('simulator');
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
 
   const stats = useMemo(
     () => computeMergedStats(profile, localProgress),
     [localProgress, profile],
+  );
+
+  const completionGate = useMemo(
+    () => evaluateCompletionGate(localProgress),
+    [localProgress],
   );
 
   const recipientName = useMemo(() => {
@@ -103,9 +109,8 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  const openAuthModal = useCallback((mode: 'signin' | 'signup' = 'signin') => {
+  const openAuthModal = useCallback(() => {
     setAuthError(null);
-    setAuthModalMode(mode);
     setAuthModalOpen(true);
   }, []);
 
@@ -150,8 +155,47 @@ export default function App() {
       ...prev,
       testsPassedAll: true,
       testsRunCount: prev.testsRunCount + 1,
+      completedSections: prev.completedSections.includes('tests')
+        ? prev.completedSections
+        : [...prev.completedSections, 'tests'],
     }));
   }, [updateLocalProgress]);
+
+  const handleToggleSectionComplete = useCallback(
+    (sectionId: RequiredSectionId, completed?: boolean) => {
+      updateLocalProgress((prev) => {
+        const has = prev.completedSections.includes(sectionId);
+        const target = completed !== undefined ? completed : !has;
+        const nextSections = target
+          ? has
+            ? prev.completedSections
+            : [...prev.completedSections, sectionId]
+          : prev.completedSections.filter((s) => s !== sectionId);
+        return { ...prev, completedSections: nextSections };
+      });
+    },
+    [updateLocalProgress],
+  );
+
+  const handleMockScoreUpdate = useCallback(
+    (testId: string, correct: number, total: number) => {
+      updateLocalProgress((prev) => {
+        const existing = prev.mockScores[testId];
+        return {
+          ...prev,
+          mockScores: {
+            ...prev.mockScores,
+            [testId]: {
+              best: Math.max(existing?.best ?? 0, correct),
+              total,
+              attempts: (existing?.attempts ?? 0) + 1,
+            },
+          },
+        };
+      });
+    },
+    [updateLocalProgress],
+  );
 
   const handleChangeRecipientName = useCallback(
     (name: string) => {
@@ -245,7 +289,7 @@ export default function App() {
             }}
             user={user}
             authLoading={authLoading}
-            onSignIn={() => openAuthModal('signin')}
+            onSignIn={openAuthModal}
             onSignOut={() => void handleSignOut()}
             muted={muted}
             onToggleMute={handleToggleMute}
@@ -292,7 +336,7 @@ export default function App() {
                     muted={muted}
                     onToggleMute={handleToggleMute}
                     onSaveResult={handleSaveSoloResult}
-                    onRequireSignIn={() => openAuthModal('signin')}
+                    onRequireSignIn={openAuthModal}
                   />
                 )}
 
@@ -307,6 +351,10 @@ export default function App() {
                 {activeView === 'dispenser' && (
                   <DispenserLab
                     initialTab={initialLabTab}
+                    completionGate={completionGate}
+                    mockScores={localProgress.mockScores}
+                    onToggleSectionComplete={handleToggleSectionComplete}
+                    onMockScoreUpdate={handleMockScoreUpdate}
                     onLanguageViewed={handleLanguageViewed}
                     onAllTestsPassed={handleAllTestsPassed}
                   />
@@ -317,10 +365,15 @@ export default function App() {
                     user={user}
                     profile={profile}
                     stats={stats}
+                    completionGate={completionGate}
                     recipientName={recipientName}
                     onChangeRecipientName={handleChangeRecipientName}
                     onOpenVerifyPreview={handleOpenVerifyPreview}
-                    onSignIn={() => openAuthModal('signin')}
+                    onOpenLearnTab={(tab) => {
+                      setInitialLabTab(tab);
+                      setActiveView('dispenser');
+                    }}
+                    onSignIn={openAuthModal}
                   />
                 )}
               </>
@@ -342,7 +395,6 @@ export default function App() {
 
         <AuthModal
           open={authModalOpen}
-          initialMode={authModalMode}
           onClose={() => setAuthModalOpen(false)}
           onAuthenticated={(signedInUser) => void handleAuthenticated(signedInUser)}
         />

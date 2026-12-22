@@ -23,16 +23,20 @@ import {
   computeCertChecksum,
   evaluateBadges,
   getShareBaseUrl,
+  type CompletionGateStatus,
   type MergedStats,
 } from '../lib/progression';
 import { CashQuestLogo, CASHQUEST_LOGO_URL } from './CashQuestLogo';
+import type { LabTab } from './DispenserLab';
 import { QrCodeCanvas } from './QrCodeCanvas';
 
 interface AwardsPanelProps {
   stats: MergedStats;
+  completionGate: CompletionGateStatus;
   recipientName: string;
   onChangeRecipientName: (name: string) => void;
   onOpenVerifyPreview: (verifySearch: string) => void;
+  onOpenLearnTab: (tab: LabTab) => void;
 }
 
 const TIER_STYLES = {
@@ -44,13 +48,16 @@ const TIER_STYLES = {
 
 export function AwardsPanel({
   stats,
+  completionGate,
   recipientName,
   onChangeRecipientName,
   onOpenVerifyPreview,
+  onOpenLearnTab,
 }: AwardsPanelProps) {
   const [subTab, setSubTab] = useState<'badges' | 'certificate' | 'lor' | 'demo'>('badges');
   const [copiedLink, setCopiedLink] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const downloadsUnlocked = completionGate.allComplete;
 
   // LOR fields
   const [recipientRole, setRecipientRole] = useState('Student & Developer');
@@ -64,9 +71,27 @@ export function AwardsPanel({
     [recipientName, stats, unlockedCount],
   );
 
+  const realMockRows = useMemo(
+    () => completionGate.mocks.map((m) => ({ label: m.label, score: m.score, total: m.total })),
+    [completionGate.mocks],
+  );
+
+  const demoMockRows = useMemo(
+    () => [
+      { label: 'Mock Test 1', score: 9, total: 10 },
+      { label: 'Mock Test 2', score: 8, total: 10 },
+      { label: 'Mock Test 3', score: 10, total: 10 },
+      { label: 'Mock Test 4', score: 9, total: 10 },
+      { label: 'Mock Test 5', score: 10, total: 10 },
+    ],
+    [],
+  );
+
   const lorData: LorData = useMemo(() => {
     const safeName = (recipientName.trim() || 'CashQuest Challenger').slice(0, 48);
-    const sig = computeCertChecksum(`LOR|${safeName}|${stats.level}|${stats.xp}|${cert.issuedOn}|KAPIL`);
+    const sig = computeCertChecksum(
+      `LOR|${safeName}|${stats.level}|${stats.xp}|${completionGate.mockTotalScore}|${cert.issuedOn}|KAPIL`,
+    );
     const id = `CQ-LOR-${sig}`;
     return {
       id,
@@ -79,8 +104,20 @@ export function AwardsPanel({
       issuedOn: cert.issuedOn,
       verifyUrl: cert.verifyUrl,
       sig,
+      mockRows: realMockRows,
     };
-  }, [badges.length, cert.issuedOn, cert.verifyUrl, organization, recipientName, recipientRole, stats, unlockedCount]);
+  }, [
+    badges.length,
+    cert.issuedOn,
+    cert.verifyUrl,
+    completionGate.mockTotalScore,
+    organization,
+    realMockRows,
+    recipientName,
+    recipientRole,
+    stats,
+    unlockedCount,
+  ]);
 
   // Watermarked Demo Samples data for reviewers
   const demoStats: MergedStats = useMemo(
@@ -122,8 +159,9 @@ export function AwardsPanel({
       issuedOn: demoCert.issuedOn,
       verifyUrl: demoCert.verifyUrl,
       sig,
+      mockRows: demoMockRows,
     };
-  }, [demoBadges.length, demoCert.issuedOn, demoCert.verifyUrl, demoStats, demoUnlockedCount]);
+  }, [demoBadges.length, demoCert.issuedOn, demoCert.verifyUrl, demoMockRows, demoStats, demoUnlockedCount]);
 
   const handleCopyVerifyLink = async () => {
     try {
@@ -136,6 +174,7 @@ export function AwardsPanel({
   };
 
   const handleExportBadge = async (badgeId: string) => {
+    if (!downloadsUnlocked) return;
     const target = badges.find((b) => b.id === badgeId);
     if (!target) return;
     setBusyId(badgeId);
@@ -147,18 +186,20 @@ export function AwardsPanel({
   };
 
   const handleExportCert = async () => {
+    if (!downloadsUnlocked) return;
     setBusyId('certificate');
     try {
-      await downloadCertificatePng(cert, badges.length);
+      await downloadCertificatePng(cert, badges.length, false, realMockRows);
     } finally {
       setBusyId(null);
     }
   };
 
   const handleExportLor = async () => {
+    if (!downloadsUnlocked) return;
     setBusyId('lor');
     try {
-      await downloadLorPng(lorData);
+      await downloadLorPng(lorData, false);
     } finally {
       setBusyId(null);
     }
@@ -170,7 +211,7 @@ export function AwardsPanel({
       if (kind === 'badge') {
         await downloadBadgePng(demoBadgeSample, demoLor.recipientName, demoStats, demoCert.verifyUrl, true);
       } else if (kind === 'cert') {
-        await downloadCertificatePng(demoCert, demoBadges.length, true);
+        await downloadCertificatePng(demoCert, demoBadges.length, true, demoMockRows);
       } else {
         await downloadLorPng(demoLor, true);
       }
@@ -251,6 +292,77 @@ export function AwardsPanel({
           </div>
         </div>
       </div>
+
+      {/* Mandatory Completion Gate Banner (excludes LeetCode/HackerRank/GFG practice links) */}
+      {subTab !== 'demo' && !downloadsUnlocked && (
+        <div className="rounded-3xl border border-amber-400/35 bg-amber-950/20 p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <p className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-amber-300 font-semibold">
+                <Lock className="w-4 h-4" />
+                Downloads locked until all required sections &amp; 5 mock tests are complete
+              </p>
+              <p className="text-xs sm:text-sm text-slate-300">
+                Complete and mark all 8 core Learn sections + finish all 5 Mock Assessments to
+                unlock Badge, Certificate, and LOR downloads. (LeetCode, HackerRank &amp; GFG
+                practice links are excluded.)
+              </p>
+            </div>
+            <span className="font-mono text-lg font-semibold text-amber-300 tabular-nums shrink-0">
+              {completionGate.completedCount} / {completionGate.totalRequired}
+            </span>
+          </div>
+
+          <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
+            <div
+              className="h-full bg-amber-400 transition-all duration-300"
+              style={{
+                width: `${Math.round(
+                  (completionGate.completedCount / completionGate.totalRequired) * 100,
+                )}%`,
+              }}
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {completionGate.sections.map((sec) => (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => onOpenLearnTab(sec.id)}
+                className={`text-left px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  sec.completed
+                    ? 'bg-emerald-950/35 border-emerald-400/35 text-emerald-200'
+                    : 'bg-slate-950/70 border-white/10 text-slate-300 hover:border-amber-400/40'
+                }`}
+              >
+                <span className="truncate">{sec.label}</span>
+                <span className="font-mono text-[10px] shrink-0">
+                  {sec.completed ? 'DONE' : 'GO →'}
+                </span>
+              </button>
+            ))}
+
+            {completionGate.mocks.map((mock) => (
+              <button
+                key={mock.id}
+                type="button"
+                onClick={() => onOpenLearnTab('mocktests')}
+                className={`text-left px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  mock.completed
+                    ? 'bg-emerald-950/35 border-emerald-400/35 text-emerald-200'
+                    : 'bg-slate-950/70 border-white/10 text-slate-300 hover:border-amber-400/40'
+                }`}
+              >
+                <span>{mock.label}</span>
+                <span className="font-mono text-[10px] shrink-0">
+                  {mock.completed ? `${mock.score}/${mock.total}` : 'START →'}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Recipient Name Editor (shared across Badges PNG, Certificate, LOR) */}
       <div className="glass-surface rounded-2xl p-4 sm:p-5 grid sm:grid-cols-3 gap-3">
@@ -346,12 +458,16 @@ export function AwardsPanel({
                   </div>
                   <button
                     type="button"
-                    disabled={busyId === badge.id}
+                    disabled={!downloadsUnlocked || busyId === badge.id}
                     onClick={() => void handleExportBadge(badge.id)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-medium text-white transition-colors min-h-[38px] cursor-pointer disabled:opacity-50"
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-xs font-medium text-white transition-colors min-h-[38px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    {busyId === badge.id ? 'Exporting...' : 'Download PNG'}
+                    {downloadsUnlocked ? <Download className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                    {!downloadsUnlocked
+                      ? 'Complete All to Unlock'
+                      : busyId === badge.id
+                        ? 'Exporting...'
+                        : 'Download PNG'}
                   </button>
                 </div>
               </div>
@@ -414,6 +530,20 @@ export function AwardsPanel({
                     <p className="text-sm font-semibold text-slate-200 mt-0.5">{cert.issuedOn}</p>
                   </div>
                 </div>
+                <div className="rounded-xl bg-slate-950/70 border border-teal-400/25 px-3.5 py-2.5 font-mono text-[11px] sm:text-xs text-slate-200 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                  <span className="text-teal-300 font-semibold">Mock Tests:</span>
+                  {completionGate.mocks.map((m) => (
+                    <span key={m.id}>
+                      T{m.number}:{' '}
+                      <span className={m.completed ? 'text-white font-semibold' : 'text-slate-500'}>
+                        {m.completed ? `${m.score}/${m.total}` : '—'}
+                      </span>
+                    </span>
+                  ))}
+                  <span className="text-emerald-300 font-semibold">
+                    Total {completionGate.mockTotalScore}/{completionGate.mockMaxScore}
+                  </span>
+                </div>
                 <div className="pt-1 flex items-end justify-between flex-wrap gap-3">
                   <div>
                     <p className="font-serif italic text-2xl text-white">Kapil</p>
@@ -440,17 +570,22 @@ export function AwardsPanel({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={busyId === 'certificate'}
+              disabled={!downloadsUnlocked || busyId === 'certificate'}
               onClick={() => void handleExportCert()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm hover:bg-emerald-400 transition-colors min-h-[44px] cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm hover:bg-emerald-400 transition-colors min-h-[44px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              <Download className="w-4 h-4" />
-              {busyId === 'certificate' ? 'Rendering PNG...' : 'Download Certificate PNG'}
+              {downloadsUnlocked ? <Download className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+              {!downloadsUnlocked
+                ? `Locked (${completionGate.completedCount}/${completionGate.totalRequired})`
+                : busyId === 'certificate'
+                  ? 'Rendering PNG...'
+                  : 'Download Certificate PNG'}
             </button>
             <button
               type="button"
+              disabled={!downloadsUnlocked}
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl glass-interactive text-sm font-medium text-slate-200 min-h-[44px] cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl glass-interactive text-sm font-medium text-slate-200 min-h-[44px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Printer className="w-4 h-4" />
               Print
@@ -525,6 +660,39 @@ export function AwardsPanel({
                 software engineering opportunities requiring precision, algorithmic clarity, and
                 calm execution under pressure.
               </p>
+
+              {/* Real 5 Mock Tests Scorecard on LOR */}
+              <div className="rounded-2xl bg-slate-950/70 border border-teal-400/30 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                  <span className="text-teal-300 font-semibold uppercase tracking-wide">
+                    Mock Assessment Results (5 Tests × 10 MCQs)
+                  </span>
+                  <span className="text-emerald-300 font-semibold tabular-nums">
+                    Total: {completionGate.mockTotalScore}/{completionGate.mockMaxScore} (
+                    {Math.round(
+                      (completionGate.mockTotalScore / completionGate.mockMaxScore) * 100,
+                    )}
+                    %)
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono tabular-nums">
+                  {completionGate.mocks.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-xl bg-white/[0.04] border border-white/[0.08] p-2.5 text-center"
+                    >
+                      <p className="text-[10px] text-slate-400">TEST {m.number}</p>
+                      <p
+                        className={`text-base font-semibold mt-0.5 ${
+                          m.completed ? 'text-white' : 'text-slate-500'
+                        }`}
+                      >
+                        {m.completed ? `${m.score}/${m.total}` : '—/10'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* Footer signature + QR */}
@@ -555,17 +723,22 @@ export function AwardsPanel({
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              disabled={busyId === 'lor'}
+              disabled={!downloadsUnlocked || busyId === 'lor'}
               onClick={() => void handleExportLor()}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm hover:bg-emerald-400 transition-colors min-h-[46px] cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-sm hover:bg-emerald-400 transition-colors min-h-[46px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              <Download className="w-4 h-4" />
-              {busyId === 'lor' ? 'Rendering LOR PNG...' : 'Download LOR PNG (A4)'}
+              {downloadsUnlocked ? <Download className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+              {!downloadsUnlocked
+                ? `Complete All to Unlock LOR (${completionGate.completedCount}/${completionGate.totalRequired})`
+                : busyId === 'lor'
+                  ? 'Rendering LOR PNG...'
+                  : 'Download LOR PNG (A4)'}
             </button>
             <button
               type="button"
+              disabled={!downloadsUnlocked}
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl glass-interactive text-sm font-medium text-slate-200 min-h-[46px] cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl glass-interactive text-sm font-medium text-slate-200 min-h-[46px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Printer className="w-4 h-4" />
               Print LOR

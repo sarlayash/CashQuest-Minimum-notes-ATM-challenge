@@ -3,17 +3,20 @@ import { Award, RefreshCw, Trophy } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { formatCurrency } from '../lib/atmLogic';
 import { fetchLeaderboard, fetchUserMatchHistory } from '../lib/firebase';
-import type { MergedStats } from '../lib/progression';
+import type { CompletionGateStatus, MergedStats } from '../lib/progression';
 import type { LeaderboardEntry, LeaderboardMode, MatchRecord, UserProfile } from '../types/game';
 import { AwardsPanel } from './AwardsPanel';
+import type { LabTab } from './DispenserLab';
 
 interface LeaderboardViewProps {
   user: User | null;
   profile: UserProfile | null;
   stats: MergedStats;
+  completionGate: CompletionGateStatus;
   recipientName: string;
   onChangeRecipientName: (name: string) => void;
   onOpenVerifyPreview: (verifySearch: string) => void;
+  onOpenLearnTab: (tab: LabTab) => void;
   onSignIn: () => void;
 }
 
@@ -27,9 +30,11 @@ export function LeaderboardView({
   user,
   profile,
   stats,
+  completionGate,
   recipientName,
   onChangeRecipientName,
   onOpenVerifyPreview,
+  onOpenLearnTab,
   onSignIn,
 }: LeaderboardViewProps) {
   const [section, setSection] = useState<'ranks' | 'awards'>('ranks');
@@ -136,9 +141,11 @@ export function LeaderboardView({
       {section === 'awards' ? (
         <AwardsPanel
           stats={stats}
+          completionGate={completionGate}
           recipientName={recipientName}
           onChangeRecipientName={onChangeRecipientName}
           onOpenVerifyPreview={onOpenVerifyPreview}
+          onOpenLearnTab={onOpenLearnTab}
         />
       ) : (
         <>

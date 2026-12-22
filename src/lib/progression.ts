@@ -1,9 +1,40 @@
 import type { UserProfile } from '../types/game';
 
+export interface MockScoreEntry {
+  best: number;
+  total: number;
+  attempts: number;
+}
+
+export type RequiredSectionId =
+  | 'simulator'
+  | 'cartoon'
+  | 'problem'
+  | 'solutions'
+  | 'tests'
+  | 'dispenser'
+  | 'interviews'
+  | 'security';
+
+export const REQUIRED_SECTION_DEFS: Array<{ id: RequiredSectionId; label: string }> = [
+  { id: 'simulator', label: 'Real ATM Simulator' },
+  { id: 'cartoon', label: 'Cartoon ATM Video' },
+  { id: 'problem', label: 'Problem Statement' },
+  { id: 'solutions', label: 'Code Solutions (4 Languages)' },
+  { id: 'tests', label: 'Test Cases Suite' },
+  { id: 'dispenser', label: 'Live Dispenser Calculator' },
+  { id: 'interviews', label: 'Interview Questions' },
+  { id: 'security', label: 'Security & Awareness Hub' },
+];
+
+export const MOCK_TEST_IDS = ['mock-1', 'mock-2', 'mock-3', 'mock-4', 'mock-5'] as const;
+
 export interface LocalProgress {
   testsPassedAll: boolean;
   testsRunCount: number;
   languagesViewed: string[];
+  completedSections: RequiredSectionId[];
+  mockScores: Record<string, MockScoreEntry>;
   localScore: number;
   localMatches: number;
   localOptimalClears: number;
@@ -13,11 +44,14 @@ export interface LocalProgress {
 }
 
 const STORAGE_KEY = 'cashquest_progress_v1';
+const MOCK_SCORES_KEY = 'cashquest_mock_scores_v1';
 
 const DEFAULT_PROGRESS: LocalProgress = {
   testsPassedAll: false,
   testsRunCount: 0,
   languagesViewed: ['java'],
+  completedSections: [],
+  mockScores: {},
   localScore: 0,
   localMatches: 0,
   localOptimalClears: 0,
@@ -26,23 +60,49 @@ const DEFAULT_PROGRESS: LocalProgress = {
   certRecipientName: '',
 };
 
+const VALID_SECTION_IDS = new Set<string>(REQUIRED_SECTION_DEFS.map((d) => d.id));
+
+function readLegacyMockScores(): Record<string, MockScoreEntry> {
+  try {
+    const raw = localStorage.getItem(MOCK_SCORES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, MockScoreEntry>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export function loadLocalProgress(): LocalProgress {
   try {
+    const legacyMocks = readLegacyMockScores();
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PROGRESS };
+    if (!raw) return { ...DEFAULT_PROGRESS, mockScores: legacyMocks };
     const parsed = JSON.parse(raw) as Partial<LocalProgress>;
+    const rawCompleted = Array.isArray(parsed.completedSections)
+      ? parsed.completedSections.filter(
+          (x): x is RequiredSectionId => typeof x === 'string' && VALID_SECTION_IDS.has(x),
+        )
+      : [];
+    const mergedMocks: Record<string, MockScoreEntry> = {
+      ...legacyMocks,
+      ...(parsed.mockScores && typeof parsed.mockScores === 'object' ? parsed.mockScores : {}),
+    };
     return {
       testsPassedAll: Boolean(parsed.testsPassedAll),
       testsRunCount: Math.max(0, Number(parsed.testsRunCount) || 0),
       languagesViewed: Array.isArray(parsed.languagesViewed)
         ? parsed.languagesViewed.filter((x): x is string => typeof x === 'string')
         : ['java'],
+      completedSections: Array.from(new Set(rawCompleted)),
+      mockScores: mergedMocks,
       localScore: Math.max(0, Number(parsed.localScore) || 0),
       localMatches: Math.max(0, Number(parsed.localMatches) || 0),
       localOptimalClears: Math.max(0, Number(parsed.localOptimalClears) || 0),
       localBestStreak: Math.max(0, Number(parsed.localBestStreak) || 0),
       localDuelWins: Math.max(0, Number(parsed.localDuelWins) || 0),
-      certRecipientName: typeof parsed.certRecipientName === 'string' ? parsed.certRecipientName.slice(0, 48) : '',
+      certRecipientName:
+        typeof parsed.certRecipientName === 'string' ? parsed.certRecipientName.slice(0, 48) : '',
     };
   } catch {
     return { ...DEFAULT_PROGRESS };
@@ -52,9 +112,69 @@ export function loadLocalProgress(): LocalProgress {
 export function saveLocalProgress(next: LocalProgress): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(MOCK_SCORES_KEY, JSON.stringify(next.mockScores));
   } catch {
     // ignore storage quota errors
   }
+}
+
+export interface MockScoreSummaryRow {
+  id: string;
+  number: number;
+  label: string;
+  score: number;
+  total: number;
+  completed: boolean;
+}
+
+export interface CompletionGateStatus {
+  allComplete: boolean;
+  completedCount: number;
+  totalRequired: number;
+  sections: Array<{ id: RequiredSectionId; label: string; completed: boolean }>;
+  mocks: MockScoreSummaryRow[];
+  mockTotalScore: number;
+  mockMaxScore: number;
+}
+
+export function evaluateCompletionGate(local: LocalProgress): CompletionGateStatus {
+  const doneSet = new Set<RequiredSectionId>(local.completedSections);
+  if (local.testsPassedAll) doneSet.add('tests');
+  if (new Set(local.languagesViewed).size >= 4) doneSet.add('solutions');
+
+  const sections = REQUIRED_SECTION_DEFS.map((def) => ({
+    id: def.id,
+    label: def.label,
+    completed: doneSet.has(def.id),
+  }));
+
+  const mocks: MockScoreSummaryRow[] = MOCK_TEST_IDS.map((id, idx) => {
+    const rec = local.mockScores[id];
+    const completed = Boolean(rec && rec.attempts > 0);
+    return {
+      id,
+      number: idx + 1,
+      label: `Mock Test ${idx + 1}`,
+      score: completed ? Math.min(rec.best, 10) : 0,
+      total: 10,
+      completed,
+    };
+  });
+
+  const mockTotalScore = mocks.reduce((sum, m) => sum + m.score, 0);
+  const completedCount =
+    sections.filter((s) => s.completed).length + mocks.filter((m) => m.completed).length;
+  const totalRequired = sections.length + mocks.length;
+
+  return {
+    allComplete: completedCount === totalRequired,
+    completedCount,
+    totalRequired,
+    sections,
+    mocks,
+    mockTotalScore,
+    mockMaxScore: 50,
+  };
 }
 
 export interface MergedStats {
@@ -66,6 +186,9 @@ export interface MergedStats {
   testsPassedAll: boolean;
   testsRunCount: number;
   languagesViewedCount: number;
+  mockTotalScore: number;
+  mockMaxScore: number;
+  mocksCompletedCount: number;
   xp: number;
   level: number;
   levelTitle: string;
@@ -92,6 +215,8 @@ export function computeMergedStats(profile: UserProfile | null, local: LocalProg
   const bestStreak = Math.max(profile?.bestStreak ?? 0, local.localBestStreak);
   const duelWins = Math.max(profile?.duelWins ?? 0, local.localDuelWins);
   const languagesViewedCount = new Set(local.languagesViewed).size;
+  const gate = evaluateCompletionGate(local);
+  const mocksCompletedCount = gate.mocks.filter((m) => m.completed).length;
 
   const xp =
     Math.round(totalScore * 0.25) +
@@ -100,7 +225,8 @@ export function computeMergedStats(profile: UserProfile | null, local: LocalProg
     bestStreak * 30 +
     duelWins * 120 +
     (local.testsPassedAll ? 150 : 0) +
-    Math.min(languagesViewedCount, 4) * 25;
+    Math.min(languagesViewedCount, 4) * 25 +
+    gate.mockTotalScore * 10;
 
   let tierIdx = 0;
   for (let i = LEVEL_TIERS.length - 1; i >= 0; i -= 1) {
@@ -124,6 +250,9 @@ export function computeMergedStats(profile: UserProfile | null, local: LocalProg
     testsPassedAll: local.testsPassedAll,
     testsRunCount: local.testsRunCount,
     languagesViewedCount,
+    mockTotalScore: gate.mockTotalScore,
+    mockMaxScore: gate.mockMaxScore,
+    mocksCompletedCount,
     xp,
     level: currentTier.level,
     levelTitle: currentTier.title,

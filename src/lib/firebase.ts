@@ -1,13 +1,9 @@
 import { initializeApp } from 'firebase/app';
 import {
-  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
-  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -146,33 +142,23 @@ export function formatAuthError(error: unknown): string {
   switch (code) {
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
-      return 'Sign-in window was closed before completing.';
+      return 'Google sign-in window was closed before completing.';
     case 'auth/popup-blocked':
-      return 'Pop-up was blocked by your browser. Please allow pop-ups for this site or sign in with Email & Password below.';
+      return 'Google sign-in pop-up was blocked by your browser. Please allow pop-ups for this site and click Continue with Google again.';
     case 'auth/unauthorized-domain':
       return `Domain "${host}" is not authorized in Firebase. Add it under Firebase Console → Authentication → Settings → Authorized domains (project: ${FIREBASE_PROJECT_ID}).`;
     case 'auth/operation-not-allowed':
-      return `This sign-in method is not enabled yet. Enable it in Firebase Console → Authentication → Sign-in method (project: ${FIREBASE_PROJECT_ID}).`;
-    case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Switch to Sign In instead.';
-    case 'auth/invalid-email':
-      return 'Please enter a valid email address.';
-    case 'auth/weak-password':
-      return 'Password must be at least 6 characters long.';
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'Incorrect email or password. Double-check your details or create a new account.';
+      return `Google Sign-In is not enabled yet. Enable Google under Firebase Console → Authentication → Sign-in method (project: ${FIREBASE_PROJECT_ID}).`;
     case 'auth/user-disabled':
-      return 'This account has been disabled in Firebase Authentication.';
+      return 'This Google account has been disabled in Firebase Authentication.';
     case 'auth/too-many-requests':
-      return 'Too many failed attempts. Please wait a moment and try again.';
+      return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/network-request-failed':
       return 'Network error. Check your internet connection and try again.';
     case 'auth/configuration-not-found':
       return `Firebase Authentication is not initialized yet for project "${FIREBASE_PROJECT_ID}". Open Firebase Console → Authentication → Get Started.`;
     default: {
-      const raw = error instanceof Error ? error.message : 'Unable to complete authentication.';
+      const raw = error instanceof Error ? error.message : 'Unable to sign in with Google.';
       return raw.replace(/^Firebase:\s*/i, '');
     }
   }
@@ -183,28 +169,6 @@ export async function signInWithGoogle(): Promise<User> {
   // Sync Firestore profile best-effort so auth still succeeds if Firestore rules aren't deployed yet
   void ensureUserProfile(credential.user).catch(() => {});
   return credential.user;
-}
-
-export async function signInWithEmail(email: string, password: string): Promise<User> {
-  const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-  void ensureUserProfile(credential.user).catch(() => {});
-  return credential.user;
-}
-
-export async function signUpWithEmail(
-  displayName: string,
-  email: string,
-  password: string,
-): Promise<User> {
-  const cleanName = sanitizeDisplayName(displayName);
-  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  await updateProfile(credential.user, { displayName: cleanName });
-  void ensureUserProfile(credential.user).catch(() => {});
-  return credential.user;
-}
-
-export async function resetPassword(email: string): Promise<void> {
-  await sendPasswordResetEmail(auth, email.trim());
 }
 
 export async function signOutUser(): Promise<void> {

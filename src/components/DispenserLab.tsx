@@ -29,6 +29,11 @@ import {
   type CodeLanguage,
   type TestCaseDefinition,
 } from '../lib/codeSolutions';
+import type {
+  CompletionGateStatus,
+  MockScoreEntry,
+  RequiredSectionId,
+} from '../lib/progression';
 import { AtmJourneyVideo } from './AtmJourneyVideo';
 import { GreedyLibraryPanel } from './GreedyLibraryPanel';
 import { InterviewPrepPanel } from './InterviewPrepPanel';
@@ -51,6 +56,10 @@ export type LabTab =
 
 interface DispenserLabProps {
   initialTab?: LabTab;
+  completionGate: CompletionGateStatus;
+  mockScores: Record<string, MockScoreEntry>;
+  onToggleSectionComplete: (sectionId: RequiredSectionId, completed?: boolean) => void;
+  onMockScoreUpdate: (testId: string, correct: number, total: number) => void;
   onLanguageViewed: (lang: CodeLanguage) => void;
   onAllTestsPassed: () => void;
 }
@@ -66,6 +75,10 @@ const TEXTURE_IMG = noteTextureImg;
 
 export function DispenserLab({
   initialTab = 'problem',
+  completionGate,
+  mockScores,
+  onToggleSectionComplete,
+  onMockScoreUpdate,
   onLanguageViewed,
   onAllTestsPassed,
 }: DispenserLabProps) {
@@ -190,6 +203,28 @@ export function DispenserLab({
           </div>
         </div>
 
+        <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-emerald-300">
+              Credential Progress: {completionGate.completedCount}/{completionGate.totalRequired}{' '}
+              required completed
+            </span>
+            <span className="text-slate-400">
+              LeetCode / HackerRank / GFG links are optional practice (excluded)
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-300"
+              style={{
+                width: `${Math.round(
+                  (completionGate.completedCount / completionGate.totalRequired) * 100,
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+
         <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-slate-950/65 border border-white/[0.08]">
           {(
             [
@@ -199,26 +234,41 @@ export function DispenserLab({
               { id: 'solutions', label: 'Code (4 Langs)', Icon: Code2 },
               { id: 'tests', label: 'Test Cases', Icon: FlaskConical },
               { id: 'dispenser', label: 'Calculator', Icon: Calculator },
-              { id: 'greedy', label: 'Greedy Links', Icon: Link2 },
+              { id: 'greedy', label: 'Greedy Links (Opt)', Icon: Link2 },
               { id: 'interviews', label: 'Interviews', Icon: MessageSquareText },
               { id: 'mocktests', label: '5 Mock Tests', Icon: ClipboardCheck },
               { id: 'security', label: 'Security Hub', Icon: ShieldCheck },
             ] as const
-          ).map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveTab(id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors min-h-[38px] whitespace-nowrap cursor-pointer ${
-                activeTab === id
-                  ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              {label}
-            </button>
-          ))}
+          ).map(({ id, label, Icon }) => {
+            const isSectionDone =
+              id === 'mocktests'
+                ? completionGate.mocks.every((m) => m.completed)
+                : id === 'greedy'
+                  ? false
+                  : Boolean(completionGate.sections.find((s) => s.id === id)?.completed);
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors min-h-[38px] whitespace-nowrap cursor-pointer ${
+                  activeTab === id
+                    ? 'bg-emerald-500 text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                {label}
+                {isSectionDone && (
+                  <CheckCircle2
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      activeTab === id ? 'text-slate-950' : 'text-emerald-300'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -227,7 +277,9 @@ export function DispenserLab({
       {activeTab === 'cartoon' && <AtmJourneyVideo />}
       {activeTab === 'greedy' && <GreedyLibraryPanel />}
       {activeTab === 'interviews' && <InterviewPrepPanel />}
-      {activeTab === 'mocktests' && <MockTestsPanel />}
+      {activeTab === 'mocktests' && (
+        <MockTestsPanel mockScores={mockScores} onMockScoreUpdate={onMockScoreUpdate} />
+      )}
       {activeTab === 'security' && <SecurityAwarenessHub />}
 
       {/* TAB 1: Real Problem Statement */}
@@ -639,6 +691,38 @@ export function DispenserLab({
           )}
         </div>
       )}
+
+      {/* Mark Section Complete Footer (shown on all 8 required Learn sections; practice links & mock tests excluded) */}
+      {activeTab !== 'greedy' && activeTab !== 'mocktests' && (() => {
+        const meta = completionGate.sections.find((s) => s.id === activeTab);
+        if (!meta) return null;
+        return (
+          <div className="glass-surface rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-emerald-400/20">
+            <div className="space-y-0.5">
+              <p className="text-xs font-mono text-emerald-300 uppercase tracking-wide">
+                Required for Badges, Certificate &amp; LOR
+              </p>
+              <p className="text-sm text-white font-medium">
+                {meta.completed
+                  ? `${meta.label} is marked complete!`
+                  : `Finished exploring ${meta.label}? Mark it complete to unlock your credentials.`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onToggleSectionComplete(meta.id, !meta.completed)}
+              className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm min-h-[42px] whitespace-nowrap cursor-pointer transition-colors ${
+                meta.completed
+                  ? 'bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/30'
+                  : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              {meta.completed ? 'Completed ✓' : 'Mark as Complete'}
+            </button>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -9,10 +9,16 @@ import {
   XCircle,
 } from 'lucide-react';
 import { MOCK_TESTS, type MockTest } from '../lib/greedyAcademyData';
+import type { MockScoreEntry } from '../lib/progression';
 
 const STORAGE_KEY = 'cashquest_mock_scores_v1';
 
-type SavedMockScores = Record<string, { best: number; total: number; attempts: number }>;
+type SavedMockScores = Record<string, MockScoreEntry>;
+
+interface MockTestsPanelProps {
+  mockScores?: SavedMockScores;
+  onMockScoreUpdate?: (testId: string, correct: number, total: number) => void;
+}
 
 function loadScores(): SavedMockScores {
   try {
@@ -23,8 +29,9 @@ function loadScores(): SavedMockScores {
   }
 }
 
-export function MockTestsPanel() {
-  const [scores, setScores] = useState<SavedMockScores>(() => loadScores());
+export function MockTestsPanel({ mockScores, onMockScoreUpdate }: MockTestsPanelProps) {
+  const [localScores, setLocalScores] = useState<SavedMockScores>(() => mockScores ?? loadScores());
+  const scores = mockScores ?? localScores;
   const [activeTest, setActiveTest] = useState<MockTest | null>(null);
   const [qIndex, setQIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -57,17 +64,21 @@ export function MockTestsPanel() {
       if (answers[q.id] === q.correctIndex) correct += 1;
     }
     setSubmitted(true);
-    setScores((prev) => {
-      const existing = prev[activeTest.id];
-      return {
-        ...prev,
-        [activeTest.id]: {
-          best: Math.max(existing?.best ?? 0, correct),
-          total: activeTest.questions.length,
-          attempts: (existing?.attempts ?? 0) + 1,
-        },
-      };
-    });
+    if (onMockScoreUpdate) {
+      onMockScoreUpdate(activeTest.id, correct, activeTest.questions.length);
+    } else {
+      setLocalScores((prev) => {
+        const existing = prev[activeTest.id];
+        return {
+          ...prev,
+          [activeTest.id]: {
+            best: Math.max(existing?.best ?? 0, correct),
+            total: activeTest.questions.length,
+            attempts: (existing?.attempts ?? 0) + 1,
+          },
+        };
+      });
+    }
   };
 
   // List of all 5 mock tests
