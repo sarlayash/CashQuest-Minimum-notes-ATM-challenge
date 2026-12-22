@@ -24,6 +24,7 @@ import type { LabTab } from './DispenserLab';
 import { FounderNote } from './FounderNote';
 import { IntroVideoPlayer } from './IntroVideoPlayer';
 import { LiveClock } from './LiveClock';
+import { PWAInstallButton } from './PWAInstallButton';
 import { QrCodeCanvas } from './QrCodeCanvas';
 import heroVaultImg from '../assets/images/hero_atm_vault_1797945952689.jpg';
 import appLogoImg from '../assets/images/cashquest_app_logo_1797946951670.jpg';
@@ -393,6 +394,7 @@ export function HeroLanding({
             the link to share with friends for live 1v1 ATM duels.
           </p>
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 pt-1">
+            <PWAInstallButton variant="button" label="Install Mobile App" />
             <button
               type="button"
               onClick={handleCopyPlayUrl}
