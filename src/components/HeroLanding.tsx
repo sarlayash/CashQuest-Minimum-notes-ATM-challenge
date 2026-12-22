@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { ArrowRight, Calculator, Check, Copy, Play, Smartphone, Trophy, Users } from 'lucide-react';
+import { ArrowRight, Calculator, Check, Copy, Play, PlayCircle, Smartphone, Trophy, Users } from 'lucide-react';
 import { formatCurrency } from '../lib/atmLogic';
 import { getShareBaseUrl } from '../lib/progression';
 import { DENOMINATIONS, type AppView } from '../types/game';
+import { FounderNote } from './FounderNote';
+import { IntroVideoPlayer } from './IntroVideoPlayer';
+import { LiveClock } from './LiveClock';
 import { QrCodeCanvas } from './QrCodeCanvas';
 
 interface HeroLandingProps {
@@ -14,7 +17,7 @@ interface HeroLandingProps {
 }
 
 const HERO_IMAGE = '/src/assets/images/hero_atm_vault_1797945952689.jpg';
-const EMBLEM_IMAGE = '/src/assets/images/cashquest_emblem_1797945953626.jpg';
+const EMBLEM_IMAGE = '/src/assets/images/cashquest_app_logo_1797946951670.jpg';
 
 export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, xp }: HeroLandingProps) {
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -84,6 +87,19 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, x
                 <Users className="w-4 h-4" />
                 Enter Multiplayer
               </button>
+
+              <button
+                type="button"
+                onClick={() => document.getElementById('intro-video')?.scrollIntoView({ behavior: 'smooth' })}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl glass-interactive text-emerald-200 font-medium text-sm min-h-[48px] whitespace-nowrap cursor-pointer"
+              >
+                <PlayCircle className="w-4 h-4" />
+                Watch 3-Min Intro
+              </button>
+            </div>
+
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <LiveClock variant="panel" />
             </div>
 
             <div className="pt-2 text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
@@ -224,6 +240,12 @@ export function HeroLanding({ onNavigate, bestSoloScore, matchesPlayed, level, x
           </span>
         </button>
       </section>
+
+      {/* Animated 180-Second Bilingual Intro Video */}
+      <IntroVideoPlayer />
+
+      {/* Founder Note from Kapil */}
+      <FounderNote />
 
       {/* Scan to Play on Mobile & Laptop Section */}
       <section className="glass-panel rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-8">

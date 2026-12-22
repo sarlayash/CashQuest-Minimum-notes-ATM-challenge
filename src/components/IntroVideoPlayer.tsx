@@ -1,0 +1,704 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Award,
+  CheckCircle2,
+  Code2,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  Smartphone,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import {
+  INTRO_CHAPTERS,
+  TOTAL_INTRO_SECONDS,
+  formatSeconds,
+  getChapterForSecond,
+  speakChapter,
+  stopSpeech,
+  type IntroChapter,
+  type VoiceLanguage,
+} from '../lib/introScript';
+import { getShareBaseUrl } from '../lib/progression';
+import { useLiveClock } from './LiveClock';
+import { QrCodeCanvas } from './QrCodeCanvas';
+
+const EMBLEM_IMAGE = '/src/assets/images/cashquest_app_logo_1797946951670.jpg';
+const VAULT_IMAGE = '/src/assets/images/hero_atm_vault_1797945952689.jpg';
+
+function ChapterVisual({ chapter, localProgress }: { chapter: IntroChapter; localProgress: number }) {
+  const step = Math.floor(localProgress * 6);
+  const pct = Math.round(localProgress * 100);
+
+  if (chapter.id === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center text-center gap-5 h-full">
+        <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-3xl overflow-hidden border border-emerald-400/35 shadow-[0_0_50px_-10px_rgba(16,185,129,0.5)] animate-float-slow">
+          <img
+            src={EMBLEM_IMAGE}
+            alt="CashQuest glass emblem"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+        </div>
+        <div className="space-y-2">
+          <p className="font-mono text-xs tracking-widest text-emerald-300 uppercase">
+            Powered by Kapil
+          </p>
+          <h3 className="font-display text-3xl sm:text-5xl font-semibold text-white">
+            CashQuest
+          </h3>
+          <p className="text-sm sm:text-base text-slate-300 max-w-md">
+            Interactive guide · How to enroll, play, duel live, and earn verified certificates
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (chapter.id === 1) {
+    return (
+      <div className="grid sm:grid-cols-2 gap-4 w-full max-w-2xl mx-auto items-center">
+        <div className="glass-panel rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Top Bar</span>
+            <span className="font-mono text-emerald-300">Step 1</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-950/80 border border-white/10">
+            <span className="font-display text-sm font-semibold text-white">CashQuest</span>
+            <span
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-300 ${
+                step >= 1
+                  ? 'bg-emerald-400 text-slate-950 scale-105 shadow-[0_0_20px_rgba(52,211,153,0.6)]'
+                  : 'bg-emerald-500 text-slate-950'
+              }`}
+            >
+              Sign In
+            </span>
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Tap Sign In to enroll with Google, or enter Solo Play immediately as a guest.
+          </p>
+        </div>
+        <div className="glass-panel rounded-2xl p-5 space-y-3">
+          <p className="text-xs font-medium text-teal-300">Synced with your account</p>
+          {[
+            'Global leaderboard scores',
+            'Cross-device XP & Level progress',
+            'Personal match history log',
+            'QR-verified achievement certificates',
+          ].map((item, idx) => (
+            <div
+              key={item}
+              className={`flex items-center gap-2 text-xs transition-opacity duration-300 ${
+                step >= idx ? 'opacity-100 text-white' : 'opacity-30 text-slate-400'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+              <span>{item}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (chapter.id === 2) {
+    const denoms = [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+    return (
+      <div className="w-full max-w-2xl mx-auto space-y-5 text-center">
+        <div className="space-y-1">
+          <p className="text-xs text-teal-300 font-mono">1 ≤ amount ≤ 1,000,000</p>
+          <p className="font-mono text-4xl sm:text-5xl font-semibold text-white tabular-nums">
+            {step >= 4 ? '0 → Error' : '2,753'}
+          </p>
+          <p className="text-xs text-slate-400">
+            {step >= 4
+              ? 'Validation: "Amount should be greater than 0"'
+              : 'Unlimited currency notes across 10 descending denominations'}
+          </p>
+        </div>
+        <div className="grid grid-cols-5 gap-2 sm:gap-2.5 font-mono tabular-nums">
+          {denoms.map((d, idx) => {
+            const active = Math.floor(localProgress * 12) >= idx;
+            return (
+              <div
+                key={d}
+                className={`rounded-xl py-2.5 px-2 border text-xs sm:text-sm font-semibold transition-all duration-200 ${
+                  active
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 scale-105'
+                    : 'bg-white/[0.03] border-white/10 text-slate-400'
+                }`}
+              >
+                {d}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  if (chapter.id === 3) {
+    const cascade = [
+      { d: 2000, c: 1, rem: 753 },
+      { d: 500, c: 1, rem: 253 },
+      { d: 200, c: 1, rem: 53 },
+      { d: 50, c: 1, rem: 3 },
+      { d: 2, c: 1, rem: 1 },
+      { d: 1, c: 1, rem: 0 },
+    ];
+    return (
+      <div className="w-full max-w-xl mx-auto space-y-2.5 font-mono text-xs sm:text-sm tabular-nums">
+        <div className="flex items-center justify-between text-slate-400 pb-1 border-b border-white/10">
+          <span>Greedy Cascade for 2,753</span>
+          <span className="text-emerald-300 font-semibold">
+            {Math.min(step + 1, 6)} / 6 notes
+          </span>
+        </div>
+        {cascade.map((row, idx) => {
+          const shown = idx <= step;
+          return (
+            <div
+              key={row.d}
+              className={`rounded-xl px-4 py-2.5 border flex items-center justify-between transition-all duration-300 ${
+                shown
+                  ? 'opacity-100 translate-y-0 bg-emerald-950/45 border-emerald-400/35 text-white'
+                  : 'opacity-20 translate-y-2 bg-white/[0.02] border-white/10 text-slate-500'
+              }`}
+            >
+              <span>
+                {row.d} <span className="text-emerald-300 font-semibold">: {row.c}</span>
+              </span>
+              <span className="text-slate-300">rem = {row.rem}</span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (chapter.id === 4) {
+    const selectedNotes = [2000, 500, 200, 50, 2, 1];
+    const used = Math.min(selectedNotes.length, step + 1);
+    const sum = selectedNotes.slice(0, used).reduce((a, b) => a + b, 0);
+    return (
+      <div className="w-full max-w-2xl mx-auto glass-panel rounded-2xl p-5 space-y-4">
+        <div className="flex items-center justify-between font-mono tabular-nums">
+          <div>
+            <p className="font-sans text-xs text-slate-400">Solo Sprint · 60s</p>
+            <p className="text-2xl sm:text-3xl font-semibold text-white">Target 2,753</p>
+          </div>
+          <div className="text-right">
+            <p className="font-sans text-xs text-slate-400">Current Sum</p>
+            <p className="text-2xl font-semibold text-emerald-300">{sum.toLocaleString()}</p>
+          </div>
+        </div>
+        <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+          <div
+            className="h-full bg-emerald-400 transition-all duration-300"
+            style={{ width: `${Math.min(100, Math.round((sum / 2753) * 100))}%` }}
+          />
+        </div>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 font-mono text-xs tabular-nums">
+          {selectedNotes.map((n, idx) => (
+            <div
+              key={n}
+              className={`rounded-xl p-2.5 text-center border transition-all duration-200 ${
+                idx < used
+                  ? 'bg-emerald-500/25 border-emerald-400 text-white scale-105'
+                  : 'bg-white/[0.03] border-white/10 text-slate-500'
+              }`}
+            >
+              {n}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (chapter.id === 5) {
+    const p1 = Math.min(100, Math.round(localProgress * 125));
+    const p2 = Math.min(100, Math.round(localProgress * 95));
+    return (
+      <div className="w-full max-w-2xl mx-auto space-y-4">
+        <div className="flex items-center justify-center gap-2 text-xs font-mono text-teal-300">
+          <Users className="w-4 h-4" />
+          <span>Room Code: CQ7K2M · Live WebSocket Duel</span>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div className="glass-panel rounded-2xl p-5 space-y-3 border border-emerald-400/35">
+            <div className="flex justify-between items-center">
+              <span className="font-semibold text-white text-sm">You</span>
+              <span className="font-mono text-xs text-emerald-300">
+                {p1 >= 100 ? 'Locked · Optimal' : `${Math.ceil(p1 / 17)} notes`}
+              </span>
+            </div>
+            <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
+              <div className="h-full bg-emerald-400 transition-all duration-200" style={{ width: `${p1}%` }} />
+            </div>
+          </div>
+          <div className="glass-panel rounded-2xl p-5 space-y-3 border border-teal-400/25">
+            <div className="flex justify-between items-center">
+              <span className="font-semibold text-white text-sm">Challenger</span>
+              <span className="font-mono text-xs text-teal-300">
+                {p2 >= 100 ? 'Locked' : `${Math.ceil(p2 / 19)} notes`}
+              </span>
+            </div>
+            <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
+              <div className="h-full bg-teal-400 transition-all duration-200" style={{ width: `${p2}%` }} />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (chapter.id === 6) {
+    return (
+      <div className="flex flex-col sm:flex-row items-center justify-center gap-6 sm:gap-8">
+        <div className="relative">
+          <QrCodeCanvas value={getShareBaseUrl()} size={144} label="Scan to play CashQuest" />
+        </div>
+        <div className="space-y-2.5 max-w-xs text-center sm:text-left">
+          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-300">
+            <Smartphone className="w-4 h-4" />
+            Instant cross-device join
+          </p>
+          <p className="font-display text-2xl font-semibold text-white">
+            Scan on mobile or laptop
+          </p>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Point any phone camera at the Home or Multiplayer QR code to jump directly into the live game.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (chapter.id === 7) {
+    const langs = ['C', 'C++', 'Java', 'Python'];
+    const activeLang = langs[step % 4];
+    return (
+      <div className="w-full max-w-2xl mx-auto glass-panel rounded-2xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-xs font-medium text-sky-300">
+            <Code2 className="w-4 h-4" />
+            <span>Complete Solutions</span>
+          </div>
+          <div className="flex gap-1.5">
+            {langs.map((l) => (
+              <span
+                key={l}
+                className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors ${
+                  l === activeLang
+                    ? 'bg-emerald-500 text-slate-950 font-semibold'
+                    : 'bg-white/[0.06] text-slate-400'
+                }`}
+              >
+                {l}
+              </span>
+            ))}
+          </div>
+        </div>
+        <pre className="rounded-xl p-4 bg-slate-950/90 border border-white/10 font-mono text-xs text-emerald-200 leading-relaxed">
+{`for denom in [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1]:
+    count = amount // denom
+    if count > 0:
+        print(f"{denom} : {count}")
+        amount %= denom`}
+        </pre>
+        <div className="flex items-center justify-between text-xs font-mono text-emerald-300">
+          <span>8/8 Test Cases Passed</span>
+          <span>O(1) Time · O(1) Space</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (chapter.id === 8) {
+    const displayXp = Math.round(250 + localProgress * 1250);
+    const displayLvl = displayXp >= 1200 ? 4 : displayXp >= 650 ? 3 : 2;
+    return (
+      <div className="w-full max-w-2xl mx-auto space-y-5">
+        <div className="glass-panel rounded-2xl p-5 space-y-3">
+          <div className="flex items-end justify-between font-mono tabular-nums">
+            <div>
+              <p className="font-sans text-xs text-emerald-300">Level climbing</p>
+              <p className="font-display text-2xl font-semibold text-white">Level {displayLvl}</p>
+            </div>
+            <p className="text-2xl font-semibold text-emerald-300">{displayXp.toLocaleString()} XP</p>
+          </div>
+          <div className="h-3 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-200"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {['First Dispense', 'Test Verifier', 'Polyglot', 'Arena Duelist'].map((name, idx) => (
+            <div
+              key={name}
+              className={`rounded-xl p-3 border text-center space-y-1 transition-all duration-300 ${
+                step >= idx
+                  ? 'bg-emerald-500/15 border-emerald-400/40 text-white'
+                  : 'bg-white/[0.02] border-white/10 text-slate-500'
+              }`}
+            >
+              <Award className="w-5 h-5 mx-auto text-emerald-300" />
+              <p className="text-[11px] font-medium">{name}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full max-w-2xl mx-auto rounded-3xl border border-emerald-400/35 bg-gradient-to-br from-[#07111a] to-[#071813] p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-6">
+      <div className="space-y-2 text-center sm:text-left">
+        <p className="font-mono text-[11px] text-emerald-300 uppercase tracking-widest">
+          Verified Certificate
+        </p>
+        <p className="font-display text-2xl sm:text-3xl font-semibold text-white">
+          Powered by Kapil
+        </p>
+        <p className="text-xs text-slate-300 max-w-sm">
+          Download your high-res PNG certificate with checksum ID and scannable QR verification.
+        </p>
+      </div>
+      <QrCodeCanvas value={getShareBaseUrl()} size={118} label="Verify certificate QR" />
+    </div>
+  );
+}
+
+export function IntroVideoPlayer() {
+  const clock = useLiveClock();
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [voiceLang, setVoiceLang] = useState<VoiceLanguage>('both');
+  const [rate, setRate] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  const lastSpokenChapterRef = useRef<number>(-1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const activeChapter = useMemo(() => getChapterForSecond(elapsed), [elapsed]);
+  const chapterProgress = Math.max(
+    0,
+    Math.min(1, (elapsed - activeChapter.startSec) / activeChapter.durationSec),
+  );
+
+  // Stop speech on unmount
+  useEffect(() => {
+    return () => {
+      stopSpeech();
+    };
+  }, []);
+
+  // Playback timer loop (smooth 100ms tick)
+  useEffect(() => {
+    if (!isPlaying) return;
+    const id = window.setInterval(() => {
+      setElapsed((prev) => {
+        const next = prev + 0.1 * rate;
+        if (next >= TOTAL_INTRO_SECONDS) {
+          setIsPlaying(false);
+          stopSpeech();
+          return TOTAL_INTRO_SECONDS;
+        }
+        return next;
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isPlaying, rate]);
+
+  // Speak chapter voiceover whenever chapter transitions during playback
+  useEffect(() => {
+    if (!isPlaying) return;
+    if (lastSpokenChapterRef.current !== activeChapter.id) {
+      lastSpokenChapterRef.current = activeChapter.id;
+      speakChapter(activeChapter, voiceLang, rate, muted);
+    }
+  }, [activeChapter, isPlaying, muted, rate, voiceLang]);
+
+  const handleTogglePlay = useCallback(() => {
+    setIsPlaying((prev) => {
+      const next = !prev;
+      if (next) {
+        if (elapsed >= TOTAL_INTRO_SECONDS - 0.2) {
+          setElapsed(0);
+          lastSpokenChapterRef.current = -1;
+        } else {
+          lastSpokenChapterRef.current = activeChapter.id;
+          speakChapter(activeChapter, voiceLang, rate, muted);
+        }
+      } else {
+        stopSpeech();
+      }
+      return next;
+    });
+  }, [activeChapter, elapsed, muted, rate, voiceLang]);
+
+  const handleRestart = () => {
+    setElapsed(0);
+    lastSpokenChapterRef.current = -1;
+    setIsPlaying(true);
+  };
+
+  const handleJumpTo = (sec: number) => {
+    const clamped = Math.max(0, Math.min(TOTAL_INTRO_SECONDS, sec));
+    setElapsed(clamped);
+    const targetChapter = getChapterForSecond(clamped);
+    lastSpokenChapterRef.current = targetChapter.id;
+    if (isPlaying) {
+      speakChapter(targetChapter, voiceLang, rate, muted);
+    } else {
+      stopSpeech();
+    }
+  };
+
+  const handleLanguageChange = (nextLang: VoiceLanguage) => {
+    setVoiceLang(nextLang);
+    if (isPlaying) {
+      speakChapter(activeChapter, nextLang, rate, muted);
+    }
+  };
+
+  const handleToggleMute = () => {
+    setMuted((prev) => {
+      const next = !prev;
+      if (next) {
+        stopSpeech();
+      } else if (isPlaying) {
+        speakChapter(activeChapter, voiceLang, rate, false);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleFullscreen = () => {
+    if (!containerRef.current) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+      setExpanded(false);
+    } else if (containerRef.current.requestFullscreen) {
+      void containerRef.current.requestFullscreen().catch(() => {});
+      setExpanded(true);
+    } else {
+      setExpanded((e) => !e);
+    }
+  };
+
+  return (
+    <section id="intro-video" className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-emerald-300">
+            Animated 3-minute walkthrough · English & Hindi voice
+          </p>
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white">
+            How to enroll & play CashQuest
+          </h2>
+        </div>
+
+        {/* Voice Language Selector */}
+        <div className="inline-flex p-1 rounded-xl bg-slate-950/75 border border-white/[0.08] w-fit">
+          {(
+            [
+              { id: 'en', label: 'English' },
+              { id: 'hi', label: 'हिन्दी' },
+              { id: 'both', label: 'EN + हिन्दी' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleLanguageChange(item.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer min-h-[36px] whitespace-nowrap ${
+                voiceLang === item.id
+                  ? 'bg-emerald-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div
+        ref={containerRef}
+        className={`glass-panel rounded-3xl overflow-hidden border border-white/10 ${
+          expanded ? 'fixed inset-4 z-50 flex flex-col' : ''
+        }`}
+      >
+        {/* 16:9 Animated Stage */}
+        <div className="relative min-h-[340px] sm:min-h-[410px] flex-1 bg-[#05090E] overflow-hidden flex flex-col justify-between p-5 sm:p-8">
+          <img
+            src={VAULT_IMAGE}
+            alt="Vault studio backdrop"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-b from-[#060A0F]/85 via-[#060A0F]/70 to-[#060A0F]/95 pointer-events-none"
+          />
+
+          {/* Top Stage Overlay */}
+          <div className="relative z-10 flex items-center justify-between gap-4 text-xs font-mono tabular-nums">
+            <span className="text-slate-300 truncate">
+              {String(activeChapter.id + 1).padStart(2, '0')}/10 ·{' '}
+              <span className="text-white font-sans font-medium">
+                {voiceLang === 'hi' ? activeChapter.titleHi : activeChapter.titleEn}
+              </span>
+            </span>
+            <span className="text-emerald-300 whitespace-nowrap shrink-0 hidden sm:inline">
+              {clock.dateText} · {clock.timeText}
+            </span>
+          </div>
+
+          {/* Center Animated Scene */}
+          <div className="relative z-10 flex-1 flex items-center justify-center py-6">
+            <ChapterVisual chapter={activeChapter} localProgress={chapterProgress} />
+          </div>
+
+          {/* Synced Bilingual Subtitles */}
+          <div className="relative z-10 max-w-3xl mx-auto w-full text-center space-y-1.5 bg-slate-950/75 backdrop-blur-md border border-white/[0.08] rounded-2xl px-4 py-3">
+            {(voiceLang === 'en' || voiceLang === 'both') && (
+              <p className="text-xs sm:text-sm text-white leading-relaxed">
+                {activeChapter.narrationEn}
+              </p>
+            )}
+            {(voiceLang === 'hi' || voiceLang === 'both') && (
+              <p className="text-xs sm:text-sm text-emerald-200 leading-relaxed">
+                {activeChapter.narrationHi}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Timeline & Controls Bar */}
+        <div className="bg-slate-950/90 border-t border-white/[0.08] px-4 sm:px-6 py-4 space-y-3">
+          {/* Interactive Scrubber */}
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-xs text-slate-300 tabular-nums w-10">
+              {formatSeconds(elapsed)}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={TOTAL_INTRO_SECONDS}
+              step={0.5}
+              value={elapsed}
+              aria-label="Intro video timeline"
+              onChange={(e) => handleJumpTo(Number(e.target.value))}
+              className="flex-1 h-1.5 accent-emerald-400 cursor-pointer"
+            />
+            <span className="font-mono text-xs text-slate-400 tabular-nums w-10 text-right">
+              3:00
+            </span>
+          </div>
+
+          {/* Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={handleTogglePlay}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-xs sm:text-sm hover:bg-emerald-400 transition-colors min-h-[40px] cursor-pointer whitespace-nowrap"
+              >
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+                {isPlaying ? 'Pause' : elapsed >= TOTAL_INTRO_SECONDS ? 'Replay' : 'Play 3:00'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJumpTo(elapsed - 18)}
+                aria-label="Previous chapter"
+                className="w-10 h-10 rounded-xl glass-interactive flex items-center justify-center text-slate-200 cursor-pointer"
+              >
+                <SkipBack className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleJumpTo(elapsed + 18)}
+                aria-label="Next chapter"
+                className="w-10 h-10 rounded-xl glass-interactive flex items-center justify-center text-slate-200 cursor-pointer"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRestart}
+                aria-label="Restart video"
+                className="w-10 h-10 rounded-xl glass-interactive flex items-center justify-center text-slate-300 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : 1))}
+                className="px-3 py-2 rounded-xl glass-interactive font-mono text-xs text-slate-200 min-h-[40px] cursor-pointer"
+              >
+                {rate}x
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                aria-label={muted ? 'Unmute voiceover' : 'Mute voiceover'}
+                className="w-10 h-10 rounded-xl glass-interactive flex items-center justify-center text-slate-200 cursor-pointer"
+              >
+                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                aria-label={expanded ? 'Exit fullscreen' : 'Expand video'}
+                className="w-10 h-10 rounded-xl glass-interactive flex items-center justify-center text-slate-200 cursor-pointer"
+              >
+                {expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Chapter Jump Rail */}
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {INTRO_CHAPTERS.map((chap) => {
+              const active = chap.id === activeChapter.id;
+              return (
+                <button
+                  key={chap.id}
+                  type="button"
+                  onClick={() => handleJumpTo(chap.startSec)}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-white/[0.14] text-white border border-emerald-400/40'
+                      : 'bg-white/[0.03] text-slate-400 hover:text-slate-200 border border-white/[0.06]'
+                  }`}
+                >
+                  <span className="font-mono text-emerald-300 mr-1.5">
+                    {formatSeconds(chap.startSec)}
+                  </span>
+                  {voiceLang === 'hi' ? chap.titleHi : chap.titleEn}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

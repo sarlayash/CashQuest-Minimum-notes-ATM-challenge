@@ -1,0 +1,18 @@
+{
+  "name": "CashQuest — Powered by Kapil",
+  "short_name": "CashQuest",
+  "description": "Minimum-notes ATM challenge game, live multiplayer duels, C/C++/Java/Python solutions, badges, certificates, and LOR.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#060A0F",
+  "theme_color": "#060A0F",
+  "icons": [
+    {
+      "src": "/src/assets/images/cashquest_app_logo_1797946951670.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 import { ArrowLeft, CheckCircle2, ShieldAlert, Award } from 'lucide-react';
 import { formatCurrency } from '../lib/atmLogic';
 import type { ParsedVerification } from '../lib/progression';
+import { CashQuestLogo } from './CashQuestLogo';
+import { LiveClock } from './LiveClock';
 
 interface VerifyCertificateViewProps {
   verification: ParsedVerification;
@@ -11,11 +13,15 @@ export function VerifyCertificateView({ verification, onClose }: VerifyCertifica
   return (
     <div className="max-w-2xl mx-auto py-8 sm:py-14 space-y-6">
       <div className="glass-panel rounded-3xl p-6 sm:p-10 space-y-7 text-center">
+        <div className="flex flex-col items-center gap-3">
+          <CashQuestLogo size={64} roundedClassName="rounded-2xl" />
+          <LiveClock variant="inline" />
+        </div>
         <div className="space-y-3">
           {verification.valid ? (
-            <CheckCircle2 className="w-12 h-12 text-emerald-300 mx-auto" />
+            <CheckCircle2 className="w-10 h-10 text-emerald-300 mx-auto" />
           ) : (
-            <ShieldAlert className="w-12 h-12 text-rose-300 mx-auto" />
+            <ShieldAlert className="w-10 h-10 text-rose-300 mx-auto" />
           )}
           <p
             className={`text-xs font-semibold tracking-wide ${

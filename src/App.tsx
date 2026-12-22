@@ -4,6 +4,7 @@ import { DispenserLab } from './components/DispenserLab';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HeroLanding } from './components/HeroLanding';
 import { LeaderboardView } from './components/LeaderboardView';
+import { LiveClock } from './components/LiveClock';
 import { MultiplayerArena } from './components/MultiplayerArena';
 import { Navbar } from './components/Navbar';
 import { SoloArena } from './components/SoloArena';
@@ -312,10 +313,11 @@ export default function App() {
           </main>
 
           <footer className="hidden md:block border-t border-white/[0.06] py-6 text-xs text-slate-400">
-            <div className="max-w-7xl mx-auto px-6 lg:px-8 flex items-center justify-between gap-4">
+            <div className="max-w-7xl mx-auto px-6 lg:px-8 flex flex-wrap items-center justify-between gap-4">
               <span>
                 CashQuest · <span className="text-white font-medium">Powered by Kapil</span>
               </span>
+              <LiveClock variant="inline" />
               <span className="font-mono tabular-nums text-slate-500">
                 2000 · 500 · 200 · 100 · 50 · 20 · 10 · 5 · 2 · 1
               </span>

@@ -1,6 +1,7 @@
 import { BarChart3, Calculator, Home, Play, Users, Volume2, VolumeX } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { AppView } from '../types/game';
+import { CashQuestLogo } from './CashQuestLogo';
 
 interface NavbarProps {
   activeView: AppView;
@@ -40,9 +41,10 @@ export function Navbar({
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="font-display text-xl font-semibold tracking-tight text-white hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 font-display text-xl font-semibold tracking-tight text-white hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            CashQuest
+            <CashQuestLogo size={30} roundedClassName="rounded-lg" />
+            <span>CashQuest</span>
           </button>
 
           {/* Zone 2: Clean single-line typography nav links */}
