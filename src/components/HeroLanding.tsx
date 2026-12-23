@@ -349,9 +349,10 @@ export function HeroLanding({
             </span>
           </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
             {(
               [
+                { tab: 'ide', title: 'Built-In Code IDE', desc: 'Write, compile & run Python, C, C++ & JS live.' },
                 { tab: 'simulator', title: 'Real ATM Simulator', desc: 'Card, PIN 1234, cash dispensing sound & receipt.' },
                 { tab: 'cartoon', title: 'Cartoon ATM Video', desc: '7-scene animated journey in English & Hindi.' },
                 { tab: 'greedy', title: 'Greedy Links & Hints', desc: 'LeetCode, HackerRank & GFG (no full code).' },

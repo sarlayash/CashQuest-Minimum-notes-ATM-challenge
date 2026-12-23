@@ -15,6 +15,7 @@ import {
   Play,
   Plus,
   ShieldCheck,
+  Terminal,
   XCircle,
 } from 'lucide-react';
 import {
@@ -35,6 +36,7 @@ import type {
   RequiredSectionId,
 } from '../lib/progression';
 import { AtmJourneyVideo } from './AtmJourneyVideo';
+import { CodeIdePanel } from './CodeIdePanel';
 import { GreedyLibraryPanel } from './GreedyLibraryPanel';
 import { InterviewPrepPanel } from './InterviewPrepPanel';
 import { MockTestsPanel } from './MockTestsPanel';
@@ -47,6 +49,7 @@ export type LabTab =
   | 'cartoon'
   | 'problem'
   | 'solutions'
+  | 'ide'
   | 'tests'
   | 'dispenser'
   | 'greedy'
@@ -232,6 +235,7 @@ export function DispenserLab({
               { id: 'cartoon', label: 'Cartoon Video', Icon: Film },
               { id: 'problem', label: 'Problem', Icon: BookOpen },
               { id: 'solutions', label: 'Code (4 Langs)', Icon: Code2 },
+              { id: 'ide', label: 'Code IDE', Icon: Terminal },
               { id: 'tests', label: 'Test Cases', Icon: FlaskConical },
               { id: 'dispenser', label: 'Calculator', Icon: Calculator },
               { id: 'greedy', label: 'Greedy Links (Opt)', Icon: Link2 },
@@ -243,7 +247,7 @@ export function DispenserLab({
             const isSectionDone =
               id === 'mocktests'
                 ? completionGate.mocks.every((m) => m.completed)
-                : id === 'greedy'
+                : id === 'greedy' || id === 'ide'
                   ? false
                   : Boolean(completionGate.sections.find((s) => s.id === id)?.completed);
             return (
@@ -281,6 +285,7 @@ export function DispenserLab({
         <MockTestsPanel mockScores={mockScores} onMockScoreUpdate={onMockScoreUpdate} />
       )}
       {activeTab === 'security' && <SecurityAwarenessHub />}
+      {activeTab === 'ide' && <CodeIdePanel onAllTestsPassed={onAllTestsPassed} />}
 
       {/* TAB 1: Real Problem Statement */}
       {activeTab === 'problem' && (
@@ -692,8 +697,8 @@ export function DispenserLab({
         </div>
       )}
 
-      {/* Mark Section Complete Footer (shown on all 8 required Learn sections; practice links & mock tests excluded) */}
-      {activeTab !== 'greedy' && activeTab !== 'mocktests' && (() => {
+      {/* Mark Section Complete Footer (shown on all 8 required Learn sections; practice links, IDE & mock tests excluded) */}
+      {activeTab !== 'greedy' && activeTab !== 'mocktests' && activeTab !== 'ide' && (() => {
         const meta = completionGate.sections.find((s) => s.id === activeTab);
         if (!meta) return null;
         return (

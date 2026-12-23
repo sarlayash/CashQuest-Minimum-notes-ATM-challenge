@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
+import { executeIdeCode, getIdeCapabilities, type IdeRunRequest } from './server/ideRunner.ts';
 
 dotenv.config();
 
@@ -473,6 +474,23 @@ async function startServer(): Promise<void> {
       return;
     }
     res.json(solveMinimumNotes(raw));
+  });
+
+  app.get('/api/ide/capabilities', (_req, res) => {
+    res.json({ ok: true, capabilities: getIdeCapabilities() });
+  });
+
+  app.post('/api/ide/run', express.json({ limit: '128kb' }), async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as IdeRunRequest;
+      const result = await executeIdeCode(body);
+      res.status(result.ok ? 200 : 400).json(result);
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unexpected sandbox error.',
+      });
+    }
   });
 
   const server = http.createServer(app);
