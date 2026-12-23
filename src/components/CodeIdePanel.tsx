@@ -6,7 +6,6 @@ import {
   Code2,
   Copy,
   Download,
-  ExternalLink,
   FlaskConical,
   Loader2,
   Play,
@@ -18,8 +17,9 @@ import {
 } from 'lucide-react';
 import { solveMinimumNotes } from '../lib/atmLogic';
 import { LANGUAGE_SOLUTIONS, TEST_CASES, type TestCaseDefinition } from '../lib/codeSolutions';
+import { runOnWandbox, runTestsOnWandbox, type IdeLang } from '../lib/wandboxRunner';
 
-export type IdeLang = 'python' | 'c' | 'cpp' | 'javascript' | 'java';
+export type { IdeLang };
 
 interface IdeCapabilities {
   python: boolean;
@@ -47,7 +47,6 @@ interface CodeIdePanelProps {
 }
 
 const DRAFTS_KEY = 'cashquest_ide_drafts_v1';
-const LIVE_SERVER_URL = 'https://ais-pre-hmbittwi5woz3ji6fmfue7-252756721792.asia-east1.run.app';
 
 const JS_SOLUTION = `// Read integer withdrawal amount from stdin (variable: input)
 const raw = String(input).trim();
@@ -284,7 +283,6 @@ function runJsInBrowser(code: string, stdin: string): {
 export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
   const [lang, setLang] = useState<IdeLang>('python');
   const [drafts, setDrafts] = useState<Record<IdeLang, string>>(() => loadDrafts());
-  const [caps, setCaps] = useState<IdeCapabilities | null>(null);
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
   const [outputTab, setOutputTab] = useState<'console' | 'tests'>('console');
   const [stdinValue, setStdinValue] = useState('2753');
@@ -326,48 +324,24 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
 
   useEffect(() => {
     let active = true;
-    fetch('./api/ide/capabilities')
+    // Skip local backend probe on static GitHub Pages host — run directly in-app via Wandbox + browser JS
+    if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+      setServerOnline(false);
+      return;
+    }
+    fetch('/api/ide/capabilities')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('No IDE API'))))
       .then((data: { ok?: boolean; capabilities?: IdeCapabilities }) => {
         if (!active) return;
-        if (data.ok && data.capabilities) {
-          setCaps(data.capabilities);
-          setServerOnline(true);
-        } else {
-          setServerOnline(false);
-        }
+        setServerOnline(Boolean(data.ok && data.capabilities));
       })
       .catch(() => {
-        // Retry absolute root path in case of SPA base mismatch
-        fetch('/api/ide/capabilities')
-          .then((res) => (res.ok ? res.json() : Promise.reject(new Error('No IDE API'))))
-          .then((data: { ok?: boolean; capabilities?: IdeCapabilities }) => {
-            if (!active) return;
-            if (data.ok && data.capabilities) {
-              setCaps(data.capabilities);
-              setServerOnline(true);
-            } else {
-              setServerOnline(false);
-            }
-          })
-          .catch(() => {
-            if (active) {
-              setServerOnline(false);
-              setCaps({ python: false, c: false, cpp: false, javascript: true, java: false });
-            }
-          });
+        if (active) setServerOnline(false);
       });
     return () => {
       active = false;
     };
   }, []);
-
-  const canRunCurrentLang = useMemo(() => {
-    if (lang === 'javascript') return true; // server or browser fallback
-    if (serverOnline === false) return false;
-    if (!caps) return true;
-    return caps[lang];
-  }, [caps, lang, serverOnline]);
 
   const setCurrentCode = (next: string) => {
     setDrafts((prev) => ({ ...prev, [lang]: next }));
@@ -379,23 +353,11 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
     }
   };
 
-  const handleRun = async (mode: 'single' | 'tests') => {
-    setErrorBanner(null);
-    setOutputTab(mode === 'single' ? 'console' : 'tests');
-
-    if (mode === 'single') {
-      setSingleOut(null);
-    } else {
-      setTestResults(null);
-      setTestCompileError(null);
-    }
-
-    // Browser JS fallback when backend sandbox isn't reachable (e.g. GitHub Pages)
-    if (lang === 'javascript' && serverOnline === false) {
-      setRunning(mode);
+  const runViaCloudEngine = async (mode: 'single' | 'tests') => {
+    if (lang === 'javascript') {
       if (mode === 'single') {
         const res = runJsInBrowser(code, stdinValue);
-        setSingleOut({ ...res, engine: 'Browser JS Sandbox' });
+        setSingleOut({ ...res, engine: 'In-Browser JS Engine' });
       } else {
         const results: IdeTestResult[] = allTestCases.map((tc) => {
           const r = runJsInBrowser(code, String(tc.input));
@@ -415,30 +377,72 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
           };
         });
         setTestResults(results);
-        setTestTotalMs(
-          Math.round(results.reduce((sum, r) => sum + r.runtimeMs, 0) * 10) / 10,
-        );
+        setTestTotalMs(Math.round(results.reduce((sum, r) => sum + r.runtimeMs, 0) * 10) / 10);
         if (TEST_CASES.every((tc) => results.find((r) => r.id === tc.id)?.passed)) {
           onAllTestsPassed?.();
         }
       }
-      setRunning(null);
       return;
     }
 
-    if (!canRunCurrentLang) {
-      setErrorBanner(
-        lang === 'java'
-          ? 'Java JDK (javac/java) is not installed on this sandbox container. Switch to Python 3, C, C++, or JavaScript to execute live against all 8 test cases.'
-          : `${LANG_META[lang].label} requires the live CashQuest compiler server. Open the live server link below or switch to JavaScript for in-browser execution.`,
-      );
+    if (mode === 'single') {
+      const res = await runOnWandbox(lang, code, stdinValue);
+      setSingleOut({
+        stdout: res.stdout,
+        stderr: res.stderr,
+        compileError: res.compileError,
+        exitCode: res.exitCode,
+        runtimeMs: res.runtimeMs,
+        timedOut: res.timedOut,
+        engine: `Live ${LANG_META[lang].label} Cloud`,
+      });
       return;
+    }
+
+    // Run all test cases in ONE single Wandbox call so GitHub Pages & mobile PWA stay fast with zero 429s
+    const batch = await runTestsOnWandbox(
+      lang,
+      code,
+      allTestCases.map((tc) => ({
+        id: tc.id,
+        label: tc.label,
+        input: String(tc.input),
+        expectedOutput: tc.expectedOutput,
+      })),
+    );
+
+    if (batch.compileError) {
+      setTestCompileError(batch.compileError);
+      return;
+    }
+
+    setTestResults(batch.results);
+    setTestTotalMs(batch.totalRuntimeMs);
+    if (TEST_CASES.every((tc) => batch.results.find((r) => r.id === tc.id)?.passed)) {
+      onAllTestsPassed?.();
+    }
+  };
+
+  const handleRun = async (mode: 'single' | 'tests') => {
+    setErrorBanner(null);
+    setOutputTab(mode === 'single' ? 'console' : 'tests');
+
+    if (mode === 'single') {
+      setSingleOut(null);
+    } else {
+      setTestResults(null);
+      setTestCompileError(null);
     }
 
     setRunning(mode);
     try {
-      const endpoint = '/api/ide/run';
-      const resp = await fetch(endpoint, {
+      // Static hosts (GitHub Pages / offline PWA) run directly in-app via Browser JS or Wandbox Cloud
+      if (serverOnline === false) {
+        await runViaCloudEngine(mode);
+        return;
+      }
+
+      const resp = await fetch('/api/ide/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -457,6 +461,13 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
               : undefined,
         }),
       });
+
+      if (!resp.ok && resp.status >= 404) {
+        setServerOnline(false);
+        await runViaCloudEngine(mode);
+        return;
+      }
+
       const data = await resp.json();
       if (!data.ok) {
         setErrorBanner(data.error || 'Execution failed.');
@@ -472,7 +483,10 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
           runtimeMs: data.runtimeMs ?? 0,
           compileMs: data.compileMs,
           timedOut: data.timedOut,
-          engine: `Live ${LANG_META[lang].label} Server`,
+          engine:
+            data.engine === 'wandbox'
+              ? `Live ${LANG_META[lang].label} Cloud`
+              : `Live ${LANG_META[lang].label} Server`,
         });
       } else {
         if (data.compileError) {
@@ -487,13 +501,13 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
         }
       }
     } catch {
-      if (lang === 'javascript') {
-        setServerOnline(false);
-        const res = runJsInBrowser(code, stdinValue);
-        setSingleOut({ ...res, engine: 'Browser JS Sandbox' });
-      } else {
+      // Seamless automatic fallback to in-app Wandbox / browser JS engine
+      setServerOnline(false);
+      try {
+        await runViaCloudEngine(mode);
+      } catch (err) {
         setErrorBanner(
-          'Unable to reach the compiler server. Switch to JavaScript to run in your browser or open the live CashQuest server.',
+          err instanceof Error ? err.message : 'Unable to execute code right now. Check internet.',
         );
       }
     } finally {
@@ -576,9 +590,10 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
             <p className="text-xs sm:text-sm text-slate-400">
               Compile and execute real <strong className="text-slate-200">Python 3</strong>,{' '}
               <strong className="text-slate-200">C (GCC)</strong>,{' '}
-              <strong className="text-slate-200">C++17 (G++)</strong>, and{' '}
-              <strong className="text-slate-200">JavaScript</strong> code against custom stdin or
-              all 8 official ATM test cases. Press{' '}
+              <strong className="text-slate-200">C++17 (G++)</strong>,{' '}
+              <strong className="text-slate-200">Java 21</strong>, and{' '}
+              <strong className="text-slate-200">JavaScript</strong> right here on web &amp; mobile
+              against custom stdin or all 8 official ATM test cases. Press{' '}
               <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-[11px] font-mono text-white">
                 Ctrl+Enter
               </kbd>{' '}
@@ -612,7 +627,9 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
               ) : (
                 <FlaskConical className="w-4 h-4" />
               )}
-              Run All Tests ({allTestCases.length})
+              {running === 'tests'
+                ? `Judging ${allTestCases.length} tests...`
+                : `Run All Tests (${allTestCases.length})`}
             </button>
           </div>
         </div>
@@ -620,16 +637,8 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
         {/* Language Tabs + Utility Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.08]">
           <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-slate-950/70 border border-white/[0.08]">
-            {(['python', 'c', 'cpp', 'javascript', 'java'] as const).map((id) => {
+            {(['python', 'c', 'cpp', 'java', 'javascript'] as const).map((id) => {
               const active = lang === id;
-              const live =
-                id === 'javascript'
-                  ? true
-                  : serverOnline === false
-                    ? false
-                    : caps
-                      ? caps[id]
-                      : true;
               return (
                 <button
                   key={id}
@@ -646,7 +655,7 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      live ? (active ? 'bg-slate-950' : 'bg-emerald-400') : 'bg-amber-400'
+                      active ? 'bg-slate-950' : 'bg-emerald-400'
                     }`}
                   />
                   {LANG_META[id].label}
@@ -691,27 +700,10 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
           </div>
         </div>
 
-        {/* Java / Static Host Honest Notice */}
-        {(lang === 'java' && caps && !caps.java) || (serverOnline === false && lang !== 'javascript') ? (
-          <div className="rounded-2xl p-3.5 bg-amber-950/35 border border-amber-400/35 text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <span className="inline-flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-              {lang === 'java'
-                ? 'Java JDK (javac/java) is not installed on this sandbox container — you can edit, copy, and download Solution.java here, or switch to Python 3, C, C++17, or JavaScript to compile and run live.'
-                : 'You are on a static mirror (no compiler backend). JavaScript runs directly in your browser here, or open the live CashQuest server for C, C++, and Python compilation.'}
-            </span>
-            {serverOnline === false && (
-              <a
-                href={LIVE_SERVER_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-semibold whitespace-nowrap shrink-0 hover:bg-amber-300"
-              >
-                Live IDE Server <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
-          </div>
-        ) : null}
+        <p className="text-[11px] font-mono text-emerald-300/90 flex items-center gap-1.5">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          All 5 languages live in-app — runs directly on web &amp; mobile with zero redirects.
+        </p>
 
         {errorBanner && (
           <div className="rounded-2xl p-3.5 bg-rose-950/50 border border-rose-400/35 text-xs sm:text-sm text-rose-200 flex items-center gap-2">
@@ -752,7 +744,7 @@ export function CodeIdePanel({ onAllTestsPassed }: CodeIdePanelProps) {
               autoCapitalize="off"
               autoCorrect="off"
               aria-label={`${LANG_META[lang].label} code editor`}
-              className="flex-1 w-full p-4 bg-transparent text-emerald-100 placeholder:text-slate-600 resize-none focus:outline-none overflow-auto whitespace-pre"
+              className="flex-1 w-full p-4 bg-transparent text-emerald-100 placeholder:text-slate-600 resize-none focus:outline-none overflow-auto whitespace-pre [font-variant-ligatures:none]"
             />
           </div>
         </div>

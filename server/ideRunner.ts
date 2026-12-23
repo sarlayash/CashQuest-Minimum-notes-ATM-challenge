@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { runOnWandbox, runTestsOnWandbox } from '../src/lib/wandboxRunner.ts';
 
 export type IdeLanguage = 'python' | 'c' | 'cpp' | 'javascript' | 'java';
 
@@ -76,7 +77,7 @@ const cachedCapabilities: IdeCapabilities = {
   c: hasBinary('gcc'),
   cpp: hasBinary('g++'),
   javascript: hasBinary('node'),
-  java: hasJavaJdk(),
+  java: true, // Local JDK if installed, otherwise live OpenJDK 21 via Wandbox
 };
 
 export function getIdeCapabilities(): IdeCapabilities {
@@ -195,13 +196,6 @@ export async function executeIdeCode(req: IdeRunRequest) {
   if (!['python', 'c', 'cpp', 'javascript', 'java'].includes(language)) {
     return { ok: false, error: 'Unsupported language selected.' };
   }
-  if (!caps[language]) {
-    return {
-      ok: false,
-      unavailable: true,
-      error: `${language.toUpperCase()} compiler/runtime is not installed on this server. Please run Python, C, C++, or JavaScript live here.`,
-    };
-  }
   if (typeof code !== 'string' || !code.trim()) {
     return { ok: false, error: 'Editor is empty. Write or load code before running.' };
   }
@@ -210,6 +204,59 @@ export async function executeIdeCode(req: IdeRunRequest) {
   }
   if (typeof stdin !== 'string' || Buffer.byteLength(stdin, 'utf8') > MAX_STDIN_BYTES) {
     return { ok: false, error: 'Input exceeds the 4 KB limit.' };
+  }
+
+  // If Java JDK isn't installed locally, execute Java 21 cleanly via Wandbox
+  const localJavaReady = hasJavaJdk();
+  if ((language === 'java' && !localJavaReady) || (!caps[language] && language !== 'java')) {
+    if (runTests) {
+      const cases = Array.isArray(testCases)
+        ? testCases.slice(0, MAX_TEST_CASES).map((tc) => ({
+            id: String(tc.id),
+            label: String(tc.label),
+            input: String(tc.input ?? ''),
+            expectedOutput: String(tc.expectedOutput ?? ''),
+          }))
+        : [];
+      const batch = await runTestsOnWandbox(language, code, cases);
+      if (batch.compileError) {
+        return {
+          ok: true,
+          mode: 'tests',
+          language,
+          engine: 'wandbox',
+          compileError: batch.compileError,
+          compileMs: batch.totalRuntimeMs,
+        };
+      }
+
+      return {
+        ok: true,
+        mode: 'tests',
+        language,
+        engine: 'wandbox',
+        compileMs: 0,
+        totalRuntimeMs: batch.totalRuntimeMs,
+        passedCount: batch.results.filter((r) => r.passed).length,
+        totalCount: batch.results.length,
+        results: batch.results,
+      };
+    }
+
+    const single = await runOnWandbox(language, code, stdin);
+    return {
+      ok: true,
+      mode: 'single',
+      language,
+      engine: 'wandbox',
+      compileMs: 0,
+      stdout: single.stdout,
+      stderr: single.stderr,
+      compileError: single.compileError,
+      exitCode: single.exitCode,
+      timedOut: single.timedOut,
+      runtimeMs: single.runtimeMs,
+    };
   }
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cq-ide-'));
