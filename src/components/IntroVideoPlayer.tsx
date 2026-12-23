@@ -27,9 +27,14 @@ import {
   type IntroChapter,
   type VoiceLanguage,
 } from '../lib/introScript';
+import {
+  downloadIntroSubtitlesSrt,
+  exportIntroGuideVideo,
+} from '../lib/videoExport';
 import { getShareBaseUrl } from '../lib/progression';
 import { useLiveClock } from './LiveClock';
 import { QrCodeCanvas } from './QrCodeCanvas';
+import { VideoDownloadMenu } from './VideoDownloadMenu';
 import appLogoImg from '../assets/images/cashquest_app_logo_1797946951670.jpg';
 import heroVaultImg from '../assets/images/hero_atm_vault_1797945952689.jpg';
 
@@ -541,9 +546,12 @@ export function IntroVideoPlayer() {
           stepTimerRef.current = window.setTimeout(() => finishStep(250), fallbackMs);
         };
 
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
         window.speechSynthesis.speak(utter);
 
-        // Hard safety fallback (very generous: 60s per single sentence) only if browser never emits onend
+        // Hard safety fallback only if browser never emits onend and stops speaking
         stepTimerRef.current = window.setTimeout(() => {
           if (!settled && runTokenRef.current === myToken && !window.speechSynthesis.speaking) {
             finishStep(250);
@@ -798,7 +806,12 @@ export function IntroVideoPlayer() {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <VideoDownloadMenu
+                title="Download Intro Guide Video"
+                onExportVideo={(l, onProgress, signal) => exportIntroGuideVideo(l, onProgress, signal)}
+                onDownloadSrt={(l) => downloadIntroSubtitlesSrt(l)}
+              />
               <button
                 type="button"
                 onClick={handleRateChange}

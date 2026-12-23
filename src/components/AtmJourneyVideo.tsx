@@ -9,7 +9,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { pickVoice, stopSpeech, type VoiceLanguage } from '../lib/introScript';
+import {
+  downloadCartoonSubtitlesSrt,
+  exportCartoonAtmVideo,
+} from '../lib/videoExport';
 import { soundEngine } from '../lib/sound';
+import { VideoDownloadMenu } from './VideoDownloadMenu';
 
 interface JourneyScene {
   id: number;
@@ -414,7 +419,19 @@ export function AtmJourneyVideo() {
     setSpeakingLang(null);
   }, []);
 
-  useEffect(() => () => stopAll(), [stopAll]);
+  useEffect(() => {
+    // Preload speech synthesis voice list (especially Hindi voice packs on Chrome/Android)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+      const onVoices = () => window.speechSynthesis.getVoices();
+      window.speechSynthesis.addEventListener?.('voiceschanged', onVoices);
+      return () => {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', onVoices);
+        stopAll();
+      };
+    }
+    return () => stopAll();
+  }, [stopAll]);
 
   const playScene = useCallback(
     (idx: number, mode: VoiceLanguage, isMuted: boolean) => {
@@ -496,7 +513,17 @@ export function AtmJourneyVideo() {
         utter.onerror = () => {
           timerRef.current = window.setTimeout(done, 4200);
         };
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
         window.speechSynthesis.speak(utter);
+
+        // Generous safety fallback if browser never emits onend and speech already finished
+        timerRef.current = window.setTimeout(() => {
+          if (!settled && runTokenRef.current === myToken && !window.speechSynthesis.speaking) {
+            done();
+          }
+        }, Math.max(12000, item.text.split(/\s+/).length * 800));
       };
 
       // Give dispensing sound a short lead before narration starts on Scene 5
@@ -639,18 +666,27 @@ export function AtmJourneyVideo() {
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            const next = !muted;
-            setMuted(next);
-            if (isPlaying) playScene(sceneIdx, voiceMode, next);
-          }}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-interactive text-xs text-slate-200 min-h-[40px] cursor-pointer"
-        >
-          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          {muted ? 'Sound Off' : 'Sound On'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <VideoDownloadMenu
+            title="Download Cartoon ATM Journey"
+            onExportVideo={(l, onProgress, signal) =>
+              exportCartoonAtmVideo(JOURNEY_SCENES, l, onProgress, signal)
+            }
+            onDownloadSrt={(l) => downloadCartoonSubtitlesSrt(JOURNEY_SCENES, l)}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const next = !muted;
+              setMuted(next);
+              if (isPlaying) playScene(sceneIdx, voiceMode, next);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-interactive text-xs text-slate-200 min-h-[40px] cursor-pointer"
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            {muted ? 'Sound Off' : 'Sound On'}
+          </button>
+        </div>
       </div>
 
       {/* Scene Strip */}
