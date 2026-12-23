@@ -37,7 +37,7 @@ export function Navbar({
     <>
       {/* Top Bar Contract: exactly 3 zones (Wordmark — Nav Links — Primary Action) */}
       <header className="sticky top-0 z-40 h-14 sm:h-16 border-b border-white/[0.07] bg-[#060A0F]/75 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-6 lg:gap-8">
           {/* Zone 1: Single text wordmark */}
           <button
             type="button"

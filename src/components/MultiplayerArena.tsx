@@ -654,6 +654,11 @@ export function MultiplayerArena({
                   maxLength={6}
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && wsStatus === 'connected') {
+                      handleJoinRoom(joinCode);
+                    }
+                  }}
                   placeholder="ABC123"
                   className="flex-1 h-11 px-3.5 rounded-xl bg-slate-950/80 border border-white/15 font-mono text-base tracking-widest text-white uppercase focus:outline-none focus:border-teal-400"
                 />

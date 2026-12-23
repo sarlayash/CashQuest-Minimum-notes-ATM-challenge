@@ -914,9 +914,10 @@ async function recordCanvasVideoWithVoiceover(options: {
           reject(new Error('Export cancelled.'));
           return;
         }
-        const elapsedSec = audio
-          ? Math.max(0, audio.ctx.currentTime - audioStartCtxTime)
-          : (performance.now() - wallStartMs) / 1000;
+        const elapsedSec =
+          audio && audio.ctx.state === 'running'
+            ? Math.max(0, audio.ctx.currentTime - audioStartCtxTime)
+            : (performance.now() - wallStartMs) / 1000;
         const progress = Math.min(1, elapsedSec / totalDurationSec);
         const clip = findActiveClip(timeline, elapsedSec);
         const clipSpan = Math.max(0.1, clip.endSec - clip.startSec);

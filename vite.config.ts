@@ -30,7 +30,7 @@ export default defineConfig(() => {
           name: 'CashQuest — Powered by Kapil',
           short_name: 'CashQuest',
           description:
-            'Minimum-notes ATM challenge, real ATM simulator, 4-language code, 50 MCQs, financial safety, and QR-verified credentials.',
+            'Minimum-notes ATM challenge, real ATM simulator, 5-language IDE, 50 MCQs, financial safety, and QR-verified credentials.',
           theme_color: '#060A0F',
           background_color: '#060A0F',
           display: 'standalone',

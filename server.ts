@@ -448,6 +448,21 @@ function removePlayerFromRoom(ws: WebSocket): void {
     if (nextHost) nextHost.isHost = true;
   }
 
+  if (room.status === 'countdown' && room.players.size < 2) {
+    clearRoomTimers(room);
+    room.status = 'waiting';
+    room.countdownSeconds = 3;
+    for (const p of room.players.values()) {
+      sendJson(p.socket, {
+        type: 'room:error',
+        message: 'Opponent left before the match started. Returned to lobby.',
+      });
+    }
+    broadcastRoomState(room);
+    broadcastRoomList();
+    return;
+  }
+
   if (room.status === 'playing') {
     const allRemainingSubmitted = Array.from(room.players.values()).every((p) => p.submitted);
     if (allRemainingSubmitted) {

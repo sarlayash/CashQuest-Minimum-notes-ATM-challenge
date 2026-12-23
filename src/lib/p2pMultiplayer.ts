@@ -14,6 +14,15 @@ import {
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PEER_PREFIX = 'cashquest-atm-room-';
+const PEER_CONFIG = {
+  debug: 0,
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+    ],
+  },
+};
 
 function sanitizeName(raw: unknown): string {
   if (typeof raw !== 'string') return 'Player';
@@ -458,7 +467,7 @@ export class P2PMultiplayerClient {
     const hostName = sanitizeName(payload.name);
 
     this.onStatus('connecting');
-    const peer = new Peer(`${PEER_PREFIX}${code}`, { debug: 0 });
+    const peer = new Peer(`${PEER_PREFIX}${code}`, PEER_CONFIG);
     this.peer = peer;
 
     peer.on('open', () => {
@@ -578,6 +587,17 @@ export class P2PMultiplayerClient {
     if (!pid) return;
     this.connToPlayerId.delete(conn);
     this.hostPlayers.delete(pid);
+    if (this.room && this.room.status === 'countdown' && this.hostPlayers.size < 2) {
+      this.clearTimers();
+      this.room.status = 'waiting';
+      this.room.countdownSeconds = 3;
+      this.onMessage({
+        type: 'room:error',
+        message: 'Opponent left before the match started. Returned to lobby.',
+      });
+      this.broadcastState();
+      return;
+    }
     if (this.room && this.room.status === 'playing') {
       const allLeftSubmitted = Array.from(this.hostPlayers.values()).every((p) => p.submitted);
       if (this.hostPlayers.size >= 1 && allLeftSubmitted) {
@@ -597,7 +617,7 @@ export class P2PMultiplayerClient {
 
     this.cleanupPeer();
     this.onStatus('connecting');
-    const peer = new Peer({ debug: 0 });
+    const peer = new Peer(PEER_CONFIG);
     this.peer = peer;
     let joined = false;
 
