@@ -3,7 +3,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  ExternalLink,
   LogOut,
   Play,
   RotateCcw,
@@ -22,6 +21,7 @@ import {
   formatCurrency,
   formatTimeMs,
 } from '../lib/atmLogic';
+import { P2PMultiplayerClient } from '../lib/p2pMultiplayer';
 import { soundEngine } from '../lib/sound';
 import {
   DENOMINATIONS,
@@ -91,10 +91,23 @@ export function MultiplayerArena({
   const [feedbackTimeMs, setFeedbackTimeMs] = useState<number>(0);
   const [remainingSec, setRemainingSec] = useState<number>(40);
 
+  const [transport, setTransport] = useState<'ws' | 'p2p'>(() => {
+    if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+      return 'p2p';
+    }
+    return 'ws';
+  });
+
   const socketRef = useRef<WebSocket | null>(null);
+  const p2pRef = useRef<P2PMultiplayerClient | null>(null);
+  const transportRef = useRef<'ws' | 'p2p'>(transport);
   const reconnectTimerRef = useRef<number | null>(null);
   const lastRoundKeyRef = useRef<string>('');
   const savedMatchKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    transportRef.current = transport;
+  }, [transport]);
 
   useEffect(() => {
     if (user?.displayName) {
@@ -103,9 +116,57 @@ export function MultiplayerArena({
   }, [user?.displayName]);
 
   const sendMessage = useCallback((payload: Record<string, unknown>) => {
+    if (transportRef.current === 'p2p' && p2pRef.current) {
+      p2pRef.current.send(payload);
+      return;
+    }
     const ws = socketRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
+    }
+  }, []);
+
+  const handleServerMessage = useCallback((msg: ServerMessage) => {
+    if (msg.type === 'welcome') {
+      setPlayerId(msg.playerId);
+      setOpenRooms(msg.rooms);
+    } else if (msg.type === 'rooms:list') {
+      setOpenRooms(msg.rooms);
+    } else if (msg.type === 'room:state') {
+      setRoom(msg.room);
+      setErrorMsg(null);
+      const roundKey = `${msg.room.code}:${msg.room.status}:${msg.room.roundIndex}`;
+      if (msg.room.status === 'playing' && lastRoundKeyRef.current !== roundKey) {
+        lastRoundKeyRef.current = roundKey;
+        setSelection(createEmptySelection());
+        setActionStack([]);
+        setFeedback(null);
+      }
+      if (msg.room.status === 'countdown') {
+        soundEngine.countdown();
+      }
+      if (msg.room.status === 'finished') {
+        soundEngine.victory();
+      }
+    } else if (msg.type === 'room:left') {
+      setRoom(null);
+      setSelection(createEmptySelection());
+      setActionStack([]);
+      setFeedback(null);
+      lastRoundKeyRef.current = '';
+    } else if (msg.type === 'room:error') {
+      setErrorMsg(msg.message);
+      soundEngine.error();
+    } else if (msg.type === 'room:round_feedback') {
+      setFeedback(msg.evaluation);
+      setFeedbackTimeMs(msg.timeMs);
+      if (msg.evaluation.status === 'optimal') {
+        soundEngine.optimal();
+      } else if (msg.evaluation.status === 'suboptimal') {
+        soundEngine.suboptimal();
+      } else {
+        soundEngine.error();
+      }
     }
   }, []);
 
@@ -113,25 +174,53 @@ export function MultiplayerArena({
     if (typeof window === 'undefined') return false;
     return window.location.hostname.endsWith('github.io');
   }, []);
-  const liveMultiplayerUrl = useMemo(() => {
-    const base = 'https://ais-pre-hmbittwi5woz3ji6fmfue7-252756721792.asia-east1.run.app';
-    return initialRoomCode ? `${base}/?room=${encodeURIComponent(initialRoomCode)}` : base;
-  }, [initialRoomCode]);
-  const [wsRetries, setWsRetries] = useState(0);
 
-  // WebSocket lifecycle with auto-reconnect (skipped on static hosts like GitHub Pages)
+  // Connect via server WebSocket when hosted on the live backend, or serverless P2P everywhere else
   useEffect(() => {
-    if (isStaticHost) {
-      setWsStatus('disconnected');
-      return;
-    }
     let unmounted = false;
+    let wsOpenedOnce = false;
+    let failedAttempts = 0;
 
-    const connect = () => {
-      if (unmounted) return;
+    const startP2P = () => {
+      if (unmounted || p2pRef.current) return;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (socketRef.current) {
+        socketRef.current.onclose = null;
+        socketRef.current.onerror = null;
+        socketRef.current.close();
+        socketRef.current = null;
+      }
+      transportRef.current = 'p2p';
+      setTransport('p2p');
+      setErrorMsg(null);
+      p2pRef.current = new P2PMultiplayerClient(handleServerMessage, (status) => {
+        if (!unmounted) setWsStatus(status);
+      });
+    };
+
+    if (isStaticHost) {
+      startP2P();
+      return () => {
+        unmounted = true;
+        p2pRef.current?.destroy();
+        p2pRef.current = null;
+      };
+    }
+
+    const connectWs = () => {
+      if (unmounted || transportRef.current === 'p2p') return;
       setWsStatus('connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      } catch {
+        startP2P();
+        return;
+      }
       socketRef.current = ws;
 
       ws.onopen = () => {
@@ -139,6 +228,10 @@ export function MultiplayerArena({
           ws.close();
           return;
         }
+        wsOpenedOnce = true;
+        failedAttempts = 0;
+        transportRef.current = 'ws';
+        setTransport('ws');
         setWsStatus('connected');
         setErrorMsg(null);
         ws.send(JSON.stringify({ type: 'rooms:subscribe' }));
@@ -151,63 +244,28 @@ export function MultiplayerArena({
         } catch {
           return;
         }
-
-        if (msg.type === 'welcome') {
-          setPlayerId(msg.playerId);
-          setOpenRooms(msg.rooms);
-        } else if (msg.type === 'rooms:list') {
-          setOpenRooms(msg.rooms);
-        } else if (msg.type === 'room:state') {
-          setRoom(msg.room);
-          setErrorMsg(null);
-          const roundKey = `${msg.room.code}:${msg.room.status}:${msg.room.roundIndex}`;
-          if (msg.room.status === 'playing' && lastRoundKeyRef.current !== roundKey) {
-            lastRoundKeyRef.current = roundKey;
-            setSelection(createEmptySelection());
-            setActionStack([]);
-            setFeedback(null);
-          }
-          if (msg.room.status === 'countdown') {
-            soundEngine.countdown();
-          }
-          if (msg.room.status === 'finished') {
-            soundEngine.victory();
-          }
-        } else if (msg.type === 'room:left') {
-          setRoom(null);
-          setSelection(createEmptySelection());
-          setActionStack([]);
-          setFeedback(null);
-          lastRoundKeyRef.current = '';
-        } else if (msg.type === 'room:error') {
-          setErrorMsg(msg.message);
-          soundEngine.error();
-        } else if (msg.type === 'room:round_feedback') {
-          setFeedback(msg.evaluation);
-          setFeedbackTimeMs(msg.timeMs);
-          if (msg.evaluation.status === 'optimal') {
-            soundEngine.optimal();
-          } else if (msg.evaluation.status === 'suboptimal') {
-            soundEngine.suboptimal();
-          } else {
-            soundEngine.error();
-          }
-        }
+        handleServerMessage(msg);
       };
 
       ws.onclose = () => {
-        if (unmounted) return;
+        if (unmounted || transportRef.current === 'p2p') return;
+        failedAttempts += 1;
+        if (!wsOpenedOnce && failedAttempts >= 2) {
+          startP2P();
+          return;
+        }
         setWsStatus('disconnected');
-        setWsRetries((prev) => prev + 1);
-        reconnectTimerRef.current = window.setTimeout(connect, 2600);
+        reconnectTimerRef.current = window.setTimeout(connectWs, 2000);
       };
 
       ws.onerror = () => {
-        setWsStatus('disconnected');
+        if (!unmounted && transportRef.current !== 'p2p') {
+          setWsStatus('disconnected');
+        }
       };
     };
 
-    connect();
+    connectWs();
 
     return () => {
       unmounted = true;
@@ -215,8 +273,11 @@ export function MultiplayerArena({
         window.clearTimeout(reconnectTimerRef.current);
       }
       socketRef.current?.close();
+      socketRef.current = null;
+      p2pRef.current?.destroy();
+      p2pRef.current = null;
     };
-  }, [isStaticHost]);
+  }, [handleServerMessage, isStaticHost]);
 
   // Round countdown clock sync
   useEffect(() => {
@@ -431,9 +492,11 @@ export function MultiplayerArena({
           <div className="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="space-y-2 max-w-2xl">
               <p className="text-xs font-medium text-teal-300">
-                Real-time WebSocket arena ·{' '}
+                {transport === 'p2p' ? 'Live peer-to-peer arena' : 'Real-time WebSocket arena'} ·{' '}
                 {wsStatus === 'connected'
-                  ? 'Connected'
+                  ? transport === 'p2p'
+                    ? 'Ready'
+                    : 'Connected'
                   : wsStatus === 'connecting'
                     ? 'Connecting'
                     : 'Reconnecting'}
@@ -463,33 +526,6 @@ export function MultiplayerArena({
             </div>
           </div>
         </section>
-
-        {(isStaticHost || (wsStatus === 'disconnected' && wsRetries >= 2)) && (
-          <div className="rounded-2xl p-4 sm:p-5 bg-amber-950/35 border border-amber-400/35 text-sm text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <p className="font-semibold text-amber-200 inline-flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                {isStaticHost
-                  ? 'Live Multiplayer requires the CashQuest game server'
-                  : 'Multiplayer server is currently unreachable'}
-              </p>
-              <p className="text-xs sm:text-sm text-amber-100/80 leading-relaxed">
-                {isStaticHost
-                  ? 'Static GitHub Pages hosting cannot run real-time WebSockets. Solo play, ATM Simulator, Mock Tests, and Certificates work here — open the live arena below for 1v1 duels.'
-                  : 'If you are on a static mirror or offline, open the hosted CashQuest arena below for real-time 1v1 duels.'}
-              </p>
-            </div>
-            <a
-              href={liveMultiplayerUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm hover:bg-amber-300 transition-colors shrink-0 min-h-[42px]"
-            >
-              Open Live Arena
-              <ExternalLink className="w-4 h-4" />
-            </a>
-          </div>
-        )}
 
         {errorMsg && (
           <div className="rounded-2xl p-4 bg-rose-950/50 border border-rose-400/35 text-sm text-rose-200 flex items-center gap-2.5">
@@ -645,7 +681,9 @@ export function MultiplayerArena({
                   <Users className="w-5 h-5 text-slate-500 mx-auto" />
                   <p className="text-sm text-slate-300">No open rooms yet</p>
                   <p className="text-xs text-slate-500">
-                    Create a room and share the invite link to challenge someone live.
+                    {transport === 'p2p'
+                      ? 'Create a room and share the 6-character code or QR code so friends on any phone or laptop can join live.'
+                      : 'Create a room and share the invite link to challenge someone live.'}
                   </p>
                 </div>
               ) : (
