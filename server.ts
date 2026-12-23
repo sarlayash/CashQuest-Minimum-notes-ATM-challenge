@@ -7,6 +7,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { executeIdeCode, getIdeCapabilities, type IdeRunRequest } from './server/ideRunner.ts';
+import { convertVideoToUniversalMp4 } from './server/videoMux.ts';
 
 dotenv.config();
 
@@ -492,6 +493,30 @@ async function startServer(): Promise<void> {
       });
     }
   });
+
+  app.post(
+    '/api/video/to-mp4',
+    express.raw({ type: ['video/*', 'application/octet-stream'], limit: '60mb' }),
+    async (req, res) => {
+      try {
+        const payload = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        const result = await convertVideoToUniversalMp4(payload);
+        if (!result.ok) {
+          res.status(400).json({ ok: false, error: result.error });
+          return;
+        }
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Length', String(result.buffer.length));
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(200).send(result.buffer);
+      } catch (err) {
+        res.status(500).json({
+          ok: false,
+          error: err instanceof Error ? err.message : 'MP4 conversion failed.',
+        });
+      }
+    },
+  );
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });

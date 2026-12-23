@@ -14,9 +14,9 @@ interface VideoDownloadMenuProps {
 }
 
 const LANG_OPTIONS: Array<{ id: VoiceLanguage; label: string; sub: string }> = [
-  { id: 'en', label: 'English Video', sub: '1280×720 HD · EN captions & SFX' },
-  { id: 'hi', label: 'Hindi Video (हिन्दी)', sub: '1280×720 HD · हिन्दी captions & SFX' },
-  { id: 'both', label: 'Bilingual (EN + हिन्दी)', sub: '1280×720 HD · Dual captions & SFX' },
+  { id: 'en', label: 'English Video', sub: '1280×720 HD · Real EN voiceover, captions & SFX' },
+  { id: 'hi', label: 'Hindi Video (हिन्दी)', sub: '1280×720 HD · Real हिन्दी voiceover, captions & SFX' },
+  { id: 'both', label: 'Bilingual (EN + हिन्दी)', sub: '1280×720 HD · Full EN + HI voiceovers & dual captions' },
 ];
 
 export function VideoDownloadMenu({
@@ -40,7 +40,11 @@ export function VideoDownloadMenu({
     setProgress({ percent: 0, status: `Preparing ${lang.toUpperCase()} video...` });
     try {
       const result = await onExportVideo(lang, setProgress, controller.signal);
-      setDoneMsg(`Downloaded ${result.fileName}`);
+      setDoneMsg(
+        result.hasVoiceover
+          ? `Downloaded ${result.fileName} with embedded voiceover audio`
+          : `Downloaded ${result.fileName}`,
+      );
     } catch (err) {
       if (err instanceof Error && err.message === 'Export cancelled.') {
         setErrorMsg('Video export cancelled.');
@@ -116,7 +120,7 @@ export function VideoDownloadMenu({
                   />
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Please keep this tab visible while recording finishes (~30–45 sec).
+                  Keep this tab visible while the video and real voiceover track are rendered.
                 </p>
               </div>
             )}
@@ -173,9 +177,8 @@ export function VideoDownloadMenu({
             </div>
 
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              Exports real playable HD video (`.mp4`/`.webm`) with burned-in English/Hindi
-              subtitles and ATM audio cues. Live spoken TTS voiceover plays inside the app
-              (browsers block recording system speech directly).
+              Exports a playable HD video (`.mp4`/`.webm`) with real studio English/Hindi
+              voiceovers, burned-in captions, and ATM sound effects baked directly into the file.
             </p>
           </div>
         </div>

@@ -1,4 +1,10 @@
 import { INTRO_CHAPTERS, type VoiceLanguage } from './introScript';
+import {
+  getIntroVoiceoverUrl,
+  getJourneyVoiceoverUrl,
+  getLangPairOrder,
+  type AudioLang,
+} from './voiceoverAssets';
 import appLogoImg from '../assets/images/cashquest_app_logo_1797946951670.jpg';
 
 export interface JourneySceneExport {
@@ -20,19 +26,23 @@ export interface VideoExportResult {
   extension: 'mp4' | 'webm';
   mimeType: string;
   fileName: string;
+  hasVoiceover: boolean;
 }
 
 const WIDTH = 1280;
 const HEIGHT = 720;
 const FPS = 30;
+const GAP_BETWEEN_CLIPS_SEC = 0.45;
+const TAIL_PADDING_SEC = 0.6;
 
 function pickSupportedMime(): { mimeType: string; extension: 'mp4' | 'webm' } {
   const candidates: Array<{ mimeType: string; extension: 'mp4' | 'webm' }> = [
+    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', extension: 'mp4' },
     { mimeType: 'video/mp4;codecs=avc1,mp4a.40.2', extension: 'mp4' },
-    { mimeType: 'video/mp4', extension: 'mp4' },
     { mimeType: 'video/webm;codecs=vp9,opus', extension: 'webm' },
     { mimeType: 'video/webm;codecs=vp8,opus', extension: 'webm' },
     { mimeType: 'video/webm', extension: 'webm' },
+    { mimeType: 'video/mp4', extension: 'mp4' },
   ];
   if (typeof MediaRecorder === 'undefined') {
     return { mimeType: 'video/webm', extension: 'webm' };
@@ -104,50 +114,110 @@ function triggerDownload(blob: Blob, fileName: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-// Create gentle Web Audio synth cues piped into the MediaRecorder stream
-function createAudioRig() {
+interface TimelineClip {
+  itemIndex: number; // chapter index or scene index
+  lang: AudioLang;
+  startSec: number;
+  endSec: number;
+  buffer: AudioBuffer | null;
+}
+
+function getAudioContextCtor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  return (
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ||
+    null
+  );
+}
+
+// Create and immediately resume an AudioContext piped strictly into MediaRecorder's audio track
+async function createRecordingAudioRig() {
+  const AudioCtx = getAudioContextCtor();
+  if (!AudioCtx) return null;
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
     const dest = ctx.createMediaStreamDestination();
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 1.0;
+    masterGain.connect(dest);
+
+    const sfxGain = ctx.createGain();
+    sfxGain.gain.value = 0.24; // subtle hardware cues sitting comfortably under speech
+    sfxGain.connect(masterGain);
+
     return {
       ctx,
       stream: dest.stream,
-      playTone: (freq: number, dur = 0.14, gainLevel = 0.08, type: OscillatorType = 'sine') => {
+      masterGain,
+      scheduleVoiceover: (buffer: AudioBuffer, whenSec: number) => {
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(masterGain);
+        src.start(whenSec);
+        return src;
+      },
+      scheduleTone: (
+        whenSec: number,
+        freq: number,
+        dur = 0.14,
+        gainLevel = 0.2,
+        type: OscillatorType = 'sine',
+      ) => {
         try {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = type;
-          osc.frequency.setValueAtTime(freq, ctx.currentTime);
-          gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(gainLevel, ctx.currentTime + 0.015);
-          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+          osc.frequency.setValueAtTime(freq, whenSec);
+          gain.gain.setValueAtTime(0.0001, whenSec);
+          gain.gain.exponentialRampToValueAtTime(gainLevel, whenSec + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, whenSec + dur);
           osc.connect(gain);
-          gain.connect(dest);
-          osc.start();
-          osc.stop(ctx.currentTime + dur + 0.02);
+          gain.connect(sfxGain);
+          osc.start(whenSec);
+          osc.stop(whenSec + dur + 0.03);
         } catch {
           // ignore
         }
       },
-      playDispense: () => {
+      scheduleDispense: (whenSec: number) => {
         try {
           for (let i = 0; i < 6; i += 1) {
-            const t = ctx.currentTime + i * 0.14;
+            const t = whenSec + i * 0.13;
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();
             osc.type = 'sawtooth';
             osc.frequency.setValueAtTime(140 + (i % 2) * 35, t);
             gain.gain.setValueAtTime(0.0001, t);
-            gain.gain.exponentialRampToValueAtTime(0.055, t + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+            gain.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.095);
             osc.connect(gain);
-            gain.connect(dest);
+            gain.connect(sfxGain);
             osc.start(t);
             osc.stop(t + 0.11);
           }
         } catch {
           // ignore
+        }
+      },
+      // Tiny silent carrier keeps the recorded audio track continuous across pauses
+      startSilenceKeepalive: () => {
+        try {
+          const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+          const src = ctx.createBufferSource();
+          src.buffer = buffer;
+          src.loop = true;
+          const g = ctx.createGain();
+          g.gain.value = 0.0001;
+          src.connect(g);
+          g.connect(dest);
+          src.start();
+          return src;
+        } catch {
+          return null;
         }
       },
       close: () => {
@@ -157,6 +227,59 @@ function createAudioRig() {
   } catch {
     return null;
   }
+}
+
+type AudioRig = NonNullable<Awaited<ReturnType<typeof createRecordingAudioRig>>>;
+
+async function fetchAndDecodeClip(
+  ctx: AudioContext,
+  url: string,
+  signal?: AbortSignal,
+): Promise<AudioBuffer | null> {
+  try {
+    const res = await fetch(url, { signal, cache: 'force-cache' });
+    if (!res.ok) return null;
+    const arr = await res.arrayBuffer();
+    // Copy buffer so Safari/Chrome decodeAudioData never trips on detached buffers
+    return await ctx.decodeAudioData(arr.slice(0));
+  } catch {
+    return null;
+  }
+}
+
+async function tryConvertToUniversalMp4(
+  blob: Blob,
+  currentExt: 'mp4' | 'webm',
+  onProgress?: (p: VideoExportProgress) => void,
+  signal?: AbortSignal,
+): Promise<{ blob: Blob; extension: 'mp4' | 'webm'; mimeType: string }> {
+  // On static mirrors (GitHub Pages), keep the recorded file directly (already has baked-in audio)
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+    return { blob, extension: currentExt, mimeType: blob.type || `video/${currentExt}` };
+  }
+
+  try {
+    onProgress?.({
+      percent: 96,
+      status: 'Finalizing universal MP4 with English/Hindi voiceover...',
+    });
+    const res = await fetch('/api/video/to-mp4', {
+      method: 'POST',
+      headers: { 'Content-Type': blob.type || 'video/webm' },
+      body: blob,
+      signal,
+    });
+    if (!res.ok) {
+      return { blob, extension: currentExt, mimeType: blob.type || `video/${currentExt}` };
+    }
+    const mp4Blob = await res.blob();
+    if (mp4Blob.size > 1024) {
+      return { blob: mp4Blob, extension: 'mp4', mimeType: 'video/mp4' };
+    }
+  } catch {
+    // Fallback cleanly to recorded blob (still contains real baked-in voiceover track)
+  }
+  return { blob, extension: currentExt, mimeType: blob.type || `video/${currentExt}` };
 }
 
 function drawChrome(
@@ -599,12 +722,94 @@ function drawCartoonAtmFrame(
   ctx.stroke();
 }
 
-async function recordCanvasVideo(options: {
+async function buildVoiceoverTimeline(
+  audio: AudioRig | null,
+  itemCount: number,
+  lang: VoiceLanguage,
+  urlFor: (itemIndex: number, audioLang: AudioLang) => string,
+  fallbackDurationSec: number,
+  onProgress?: (p: VideoExportProgress) => void,
+  signal?: AbortSignal,
+): Promise<{ timeline: TimelineClip[]; totalDurationSec: number; loadedCount: number }> {
+  const langs = getLangPairOrder(lang);
+  const requests: Array<{ itemIndex: number; audioLang: AudioLang; url: string }> = [];
+  for (let i = 0; i < itemCount; i += 1) {
+    for (const l of langs) {
+      requests.push({ itemIndex: i, audioLang: l, url: urlFor(i, l) });
+    }
+  }
+
+  const decoded: Array<{ itemIndex: number; audioLang: AudioLang; buffer: AudioBuffer | null }> =
+    new Array(requests.length);
+  let done = 0;
+
+  if (audio) {
+    const concurrency = 4;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < requests.length) {
+        if (signal?.aborted) throw new Error('Export cancelled.');
+        const idx = cursor++;
+        const req = requests[idx];
+        const buffer = await fetchAndDecodeClip(audio.ctx, req.url, signal);
+        decoded[idx] = { itemIndex: req.itemIndex, audioLang: req.audioLang, buffer };
+        done += 1;
+        const pct = Math.round((done / requests.length) * 18);
+        onProgress?.({
+          percent: pct,
+          status: `Loading studio voiceover (${done}/${requests.length})...`,
+        });
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  } else {
+    requests.forEach((req, idx) => {
+      decoded[idx] = { itemIndex: req.itemIndex, audioLang: req.audioLang, buffer: null };
+    });
+  }
+
+  const timeline: TimelineClip[] = [];
+  let cursorSec = 0.25; // tiny lead-in so first syllable is never clipped
+  let loadedCount = 0;
+
+  for (const item of decoded) {
+    if (item.buffer) loadedCount += 1;
+    const durSec = item.buffer ? item.buffer.duration : fallbackDurationSec;
+    timeline.push({
+      itemIndex: item.itemIndex,
+      lang: item.audioLang,
+      startSec: cursorSec,
+      endSec: cursorSec + durSec,
+      buffer: item.buffer,
+    });
+    cursorSec += durSec + GAP_BETWEEN_CLIPS_SEC;
+  }
+
+  const totalDurationSec = Math.max(2, cursorSec + TAIL_PADDING_SEC);
+  return { timeline, totalDurationSec, loadedCount };
+}
+
+function findActiveClip(timeline: TimelineClip[], elapsedSec: number): TimelineClip {
+  for (let i = timeline.length - 1; i >= 0; i -= 1) {
+    if (elapsedSec >= timeline[i].startSec) return timeline[i];
+  }
+  return timeline[0];
+}
+
+async function recordCanvasVideoWithVoiceover(options: {
   fileBase: string;
   lang: VoiceLanguage;
-  totalDurationMs: number;
-  renderFrame: (ctx: CanvasRenderingContext2D, elapsedMs: number, progress: number) => void;
-  onSceneAudio?: (elapsedMs: number, audio: ReturnType<typeof createAudioRig>) => void;
+  itemCount: number;
+  urlFor: (itemIndex: number, audioLang: AudioLang) => string;
+  fallbackClipSec: number;
+  renderFrame: (
+    ctx: CanvasRenderingContext2D,
+    clip: TimelineClip,
+    elapsedSec: number,
+    clipLocalT: number,
+    overallProgress: number,
+  ) => void;
+  scheduleSfx?: (audio: AudioRig, timeline: TimelineClip[], startCtxTime: number) => void;
   onProgress?: (p: VideoExportProgress) => void;
   signal?: AbortSignal;
 }): Promise<VideoExportResult> {
@@ -624,14 +829,33 @@ async function recordCanvasVideo(options: {
     }
   }
 
+  // Create & resume AudioContext immediately while user gesture context is fresh
+  const audio = await createRecordingAudioRig();
+  if (audio && audio.ctx.state === 'suspended') {
+    await audio.ctx.resume().catch(() => {});
+  }
+
+  const { timeline, totalDurationSec, loadedCount } = await buildVoiceoverTimeline(
+    audio,
+    options.itemCount,
+    options.lang,
+    options.urlFor,
+    options.fallbackClipSec,
+    options.onProgress,
+    options.signal,
+  );
+  const hasVoiceover = loadedCount > 0;
+
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Unable to initialize canvas video renderer.');
+  if (!ctx) {
+    audio?.close();
+    throw new Error('Unable to initialize canvas video renderer.');
+  }
 
   const videoStream = canvas.captureStream(FPS);
-  const audio = createAudioRig();
   const combinedTracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
   if (audio) {
     combinedTracks.push(...audio.stream.getAudioTracks());
@@ -640,7 +864,11 @@ async function recordCanvasVideo(options: {
 
   const { mimeType, extension } = pickSupportedMime();
   const recorder = mimeType
-    ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2_800_000 })
+    ? new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 2_600_000,
+        audioBitsPerSecond: 128_000,
+      })
     : new MediaRecorder(stream);
 
   const chunks: Blob[] = [];
@@ -655,48 +883,108 @@ async function recordCanvasVideo(options: {
     recorder.onerror = () => reject(new Error('Failed while recording video.'));
   });
 
+  // Paint frame 0 before starting recorder so thumbnails & first frame are crisp
+  options.renderFrame(ctx, timeline[0], 0, 0, 0);
+
   recorder.start(250);
-  const startedAt = performance.now();
 
-  await new Promise<void>((resolve, reject) => {
-    const tick = () => {
-      if (options.signal?.aborted) {
-        recorder.stop();
-        audio?.close();
-        reject(new Error('Export cancelled.'));
-        return;
+  let silenceNode: AudioBufferSourceNode | null = null;
+  let scheduledSources: AudioBufferSourceNode[] = [];
+  const audioStartCtxTime = audio ? audio.ctx.currentTime + 0.05 : 0;
+
+  if (audio) {
+    if (audio.ctx.state === 'suspended') {
+      await audio.ctx.resume().catch(() => {});
+    }
+    silenceNode = audio.startSilenceKeepalive();
+    options.scheduleSfx?.(audio, timeline, audioStartCtxTime);
+    for (const clip of timeline) {
+      if (clip.buffer) {
+        scheduledSources.push(audio.scheduleVoiceover(clip.buffer, audioStartCtxTime + clip.startSec));
       }
-      const elapsed = performance.now() - startedAt;
-      const progress = Math.min(1, elapsed / options.totalDurationMs);
+    }
+  }
 
-      options.renderFrame(ctx, elapsed, progress);
-      options.onSceneAudio?.(elapsed, audio);
+  const wallStartMs = performance.now();
 
-      options.onProgress?.({
-        percent: Math.round(progress * 100),
-        status: `Recording HD video (${options.lang.toUpperCase()}) · ${Math.round(progress * 100)}%`,
-      });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tick = () => {
+        if (options.signal?.aborted) {
+          reject(new Error('Export cancelled.'));
+          return;
+        }
+        const elapsedSec = audio
+          ? Math.max(0, audio.ctx.currentTime - audioStartCtxTime)
+          : (performance.now() - wallStartMs) / 1000;
+        const progress = Math.min(1, elapsedSec / totalDurationSec);
+        const clip = findActiveClip(timeline, elapsedSec);
+        const clipSpan = Math.max(0.1, clip.endSec - clip.startSec);
+        const clipLocalT = Math.min(1, Math.max(0, (elapsedSec - clip.startSec) / clipSpan));
 
-      if (elapsed >= options.totalDurationMs) {
-        window.setTimeout(() => {
-          if (recorder.state !== 'inactive') recorder.stop();
-          audio?.close();
+        options.renderFrame(ctx, clip, elapsedSec, clipLocalT, progress);
+
+        const uiPct = 18 + Math.round(progress * 76);
+        const langName =
+          options.lang === 'en' ? 'EN' : options.lang === 'hi' ? 'HI' : 'EN+HI';
+        options.onProgress?.({
+          percent: Math.min(94, uiPct),
+          status: hasVoiceover
+            ? `Recording HD video + ${langName} voiceover · ${Math.round(progress * 100)}%`
+            : `Recording HD video (${langName}) · ${Math.round(progress * 100)}%`,
+        });
+
+        if (elapsedSec >= totalDurationSec) {
           resolve();
-        }, 120);
-        return;
-      }
+          return;
+        }
 
-      window.setTimeout(tick, Math.round(1000 / FPS));
-    };
-    tick();
-  });
+        window.setTimeout(tick, Math.round(1000 / FPS));
+      };
+      tick();
+    });
+  } catch (err) {
+    try {
+      for (const s of scheduledSources) s.stop();
+      silenceNode?.stop();
+    } catch {
+      // ignore stop errors
+    }
+    if (recorder.state !== 'inactive') recorder.stop();
+    audio?.close();
+    throw err;
+  }
 
-  const blob = await stopPromise;
+  // Wait briefly for MediaRecorder to flush final audio/video samples
+  await new Promise((r) => window.setTimeout(r, 220));
+  if (recorder.state !== 'inactive') recorder.stop();
+  try {
+    silenceNode?.stop();
+  } catch {
+    // ignore
+  }
+  const rawBlob = await stopPromise;
+  audio?.close();
+
+  // Convert to universal H.264 + AAC MP4 on live server for iPhone/Android/WhatsApp/Windows/Mac
+  const finalized = await tryConvertToUniversalMp4(
+    rawBlob,
+    extension,
+    options.onProgress,
+    options.signal,
+  );
+
   const suffix = options.lang === 'both' ? 'en-hi' : options.lang;
-  const fileName = `${options.fileBase}-${suffix}.${extension}`;
-  triggerDownload(blob, fileName);
+  const fileName = `${options.fileBase}-${suffix}.${finalized.extension}`;
+  triggerDownload(finalized.blob, fileName);
 
-  return { blob, extension, mimeType: blob.type, fileName };
+  return {
+    blob: finalized.blob,
+    extension: finalized.extension,
+    mimeType: finalized.mimeType,
+    fileName,
+    hasVoiceover,
+  };
 }
 
 export async function exportIntroGuideVideo(
@@ -705,28 +993,48 @@ export async function exportIntroGuideVideo(
   signal?: AbortSignal,
 ): Promise<VideoExportResult> {
   const logo = await loadImage(appLogoImg);
-  const perChapterMs = lang === 'both' ? 5600 : 4200;
-  const totalDurationMs = INTRO_CHAPTERS.length * perChapterMs;
-  let lastChap = -1;
+  let lastChimeChap = -1;
 
-  return recordCanvasVideo({
+  return recordCanvasVideoWithVoiceover({
     fileBase: 'cashquest-intro-guide',
     lang,
-    totalDurationMs,
+    itemCount: INTRO_CHAPTERS.length,
+    urlFor: getIntroVoiceoverUrl,
+    fallbackClipSec: 5.2,
     onProgress,
     signal,
-    onSceneAudio: (elapsed, audio) => {
-      const chapIdx = Math.min(INTRO_CHAPTERS.length - 1, Math.floor(elapsed / perChapterMs));
-      if (chapIdx !== lastChap) {
-        lastChap = chapIdx;
-        audio?.playTone(523.25 + chapIdx * 28, 0.22, 0.06, 'triangle');
+    scheduleSfx: (audio, timeline, startCtxTime) => {
+      for (const clip of timeline) {
+        if (clip.itemIndex !== lastChimeChap) {
+          lastChimeChap = clip.itemIndex;
+          audio.scheduleTone(
+            startCtxTime + Math.max(0, clip.startSec - 0.12),
+            523.25 + clip.itemIndex * 28,
+            0.22,
+            0.16,
+            'triangle',
+          );
+        }
       }
     },
-    renderFrame: (ctx, elapsed, progress) => {
-      const chapIdx = Math.min(INTRO_CHAPTERS.length - 1, Math.floor(elapsed / perChapterMs));
-      const localT = (elapsed % perChapterMs) / perChapterMs;
+    renderFrame: (ctx, clip, _elapsedSec, localT, progress) => {
+      const chapIdx = clip.itemIndex;
       const chap = INTRO_CHAPTERS[chapIdx];
-      const segIdx = Math.min(chap.segments.length - 1, Math.floor(localT * chap.segments.length));
+
+      // Pick active sentence proportionally by text length so captions flip naturally with speech
+      const segLengths = chap.segments.map((s) =>
+        Math.max(1, (clip.lang === 'hi' ? s.hi : s.en).length),
+      );
+      const totalChars = segLengths.reduce((a, b) => a + b, 0);
+      let acc = 0;
+      let segIdx = 0;
+      for (let i = 0; i < segLengths.length; i += 1) {
+        acc += segLengths[i] / totalChars;
+        if (localT <= acc || i === segLengths.length - 1) {
+          segIdx = i;
+          break;
+        }
+      }
       const seg = chap.segments[segIdx];
 
       drawChrome(
@@ -741,7 +1049,7 @@ export async function exportIntroGuideVideo(
         ctx,
         logo,
         chapIdx,
-        lang === 'hi' ? chap.titleHi : chap.titleEn,
+        clip.lang === 'hi' ? chap.titleHi : chap.titleEn,
         chap.keyPoint,
         localT,
       );
@@ -750,7 +1058,9 @@ export async function exportIntroGuideVideo(
         lang,
         seg.en,
         seg.hi,
-        `Sentence ${segIdx + 1}/${chap.segments.length}`,
+        clip.lang === 'hi'
+          ? `हिन्दी वॉइसओवर · वाक्य ${segIdx + 1}/${chap.segments.length}`
+          : `English Voiceover · Sentence ${segIdx + 1}/${chap.segments.length}`,
       );
     },
   });
@@ -763,30 +1073,30 @@ export async function exportCartoonAtmVideo(
   signal?: AbortSignal,
 ): Promise<VideoExportResult> {
   const logo = await loadImage(appLogoImg);
-  const perSceneMs = lang === 'both' ? 6200 : 4800;
-  const totalDurationMs = scenes.length * perSceneMs;
-  let lastScene = -1;
+  let lastSfxScene = -1;
 
-  return recordCanvasVideo({
+  return recordCanvasVideoWithVoiceover({
     fileBase: 'cashquest-atm-cartoon-journey',
     lang,
-    totalDurationMs,
+    itemCount: scenes.length,
+    urlFor: getJourneyVoiceoverUrl,
+    fallbackClipSec: 6.2,
     onProgress,
     signal,
-    onSceneAudio: (elapsed, audio) => {
-      const sceneIdx = Math.min(scenes.length - 1, Math.floor(elapsed / perSceneMs));
-      if (sceneIdx !== lastScene) {
-        lastScene = sceneIdx;
-        if (sceneIdx === 1) audio?.playTone(660, 0.16, 0.08, 'sine');
-        else if (sceneIdx === 2) audio?.playTone(880, 0.1, 0.06, 'square');
-        else if (sceneIdx === 4) audio?.playTone(440, 0.25, 0.06, 'triangle');
-        else if (sceneIdx === 5) audio?.playDispense();
-        else audio?.playTone(520, 0.16, 0.05, 'sine');
+    scheduleSfx: (audio, timeline, startCtxTime) => {
+      for (const clip of timeline) {
+        if (clip.itemIndex === lastSfxScene) continue;
+        lastSfxScene = clip.itemIndex;
+        const t = startCtxTime + Math.max(0, clip.startSec - 0.08);
+        if (clip.itemIndex === 1) audio.scheduleTone(t, 660, 0.16, 0.22, 'sine');
+        else if (clip.itemIndex === 2) audio.scheduleTone(t, 880, 0.1, 0.14, 'square');
+        else if (clip.itemIndex === 4) audio.scheduleTone(t, 440, 0.25, 0.16, 'triangle');
+        else if (clip.itemIndex === 5) audio.scheduleDispense(t);
+        else audio.scheduleTone(t, 520, 0.16, 0.14, 'sine');
       }
     },
-    renderFrame: (ctx, elapsed, progress) => {
-      const sceneIdx = Math.min(scenes.length - 1, Math.floor(elapsed / perSceneMs));
-      const localT = (elapsed % perSceneMs) / perSceneMs;
+    renderFrame: (ctx, clip, _elapsedSec, localT, progress) => {
+      const sceneIdx = clip.itemIndex;
       const scene = scenes[sceneIdx];
 
       drawChrome(
@@ -797,8 +1107,10 @@ export async function exportCartoonAtmVideo(
         progress,
         lang,
       );
-      drawCartoonAtmFrame(ctx, scene, sceneIdx, localT, lang);
-      drawSubtitleBox(ctx, lang, scene.en, scene.hi, `Safety Tip: ${scene.tip}`);
+      drawCartoonAtmFrame(ctx, scene, sceneIdx, localT, clip.lang);
+      const voiceBadge =
+        clip.lang === 'hi' ? `हिन्दी वॉइसओवर · ${scene.tip}` : `English Voiceover · ${scene.tip}`;
+      drawSubtitleBox(ctx, lang, scene.en, scene.hi, voiceBadge);
     },
   });
 }

@@ -31,6 +31,7 @@ import {
   downloadIntroSubtitlesSrt,
   exportIntroGuideVideo,
 } from '../lib/videoExport';
+import { getIntroVoiceoverUrl, getLangPairOrder } from '../lib/voiceoverAssets';
 import { getShareBaseUrl } from '../lib/progression';
 import { useLiveClock } from './LiveClock';
 import { QrCodeCanvas } from './QrCodeCanvas';
@@ -400,6 +401,7 @@ export function IntroVideoPlayer() {
   const stepTimerRef = useRef<number | null>(null);
   const keepAliveRef = useRef<number | null>(null);
   const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const activeChapter = INTRO_CHAPTERS[chapterIndex] ?? INTRO_CHAPTERS[0];
   const totalDuration = useMemo(() => getTotalDuration(voiceLang), [voiceLang]);
@@ -422,6 +424,15 @@ export function IntroVideoPlayer() {
   const cancelPlayback = useCallback(() => {
     runTokenRef.current += 1;
     clearTimers();
+    if (activeAudioRef.current) {
+      try {
+        activeAudioRef.current.pause();
+        activeAudioRef.current.src = '';
+      } catch {
+        // ignore
+      }
+      activeAudioRef.current = null;
+    }
     activeUtterRef.current = null;
     stopSpeech();
     setActiveLangSpeaking(null);
@@ -459,18 +470,7 @@ export function IntroVideoPlayer() {
       setChapterProgress(0);
       setActiveSegmentIdx(0);
 
-      const queue = buildChapterQueue(chapter, mode);
-      const canSpeak = !isMuted && typeof window !== 'undefined' && 'speechSynthesis' in window;
-
-      // Chrome long-speech resume keepalive
-      if (canSpeak) {
-        keepAliveRef.current = window.setInterval(() => {
-          if (runTokenRef.current !== myToken) return;
-          if (window.speechSynthesis.paused) {
-            window.speechSynthesis.resume();
-          }
-        }, 4000);
-      }
+      const langSequence = getLangPairOrder(mode);
 
       const advanceChapterAfterPause = () => {
         if (runTokenRef.current !== myToken) return;
@@ -490,77 +490,131 @@ export function IntroVideoPlayer() {
         }, 550);
       };
 
-      const runStep = (qIdx: number) => {
+      const runSpeechFallback = (langIdx: number) => {
+        const queue = buildChapterQueue(chapter, langSequence[langIdx]);
+        const canSpeak = !isMuted && typeof window !== 'undefined' && 'speechSynthesis' in window;
+        if (canSpeak) {
+          keepAliveRef.current = window.setInterval(() => {
+            if (runTokenRef.current !== myToken) return;
+            if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+          }, 4000);
+        }
+
+        const runStep = (qIdx: number) => {
+          if (runTokenRef.current !== myToken) return;
+          if (qIdx >= queue.length) {
+            if (langIdx + 1 < langSequence.length) {
+              stepTimerRef.current = window.setTimeout(() => runStudioClip(langIdx + 1), 350);
+            } else {
+              advanceChapterAfterPause();
+            }
+            return;
+          }
+
+          const step = queue[qIdx];
+          setActiveSegmentIdx(step.segmentIndex);
+          setActiveLangSpeaking(step.lang);
+          setChapterProgress(
+            (langIdx + qIdx / Math.max(queue.length, 1)) / Math.max(langSequence.length, 1),
+          );
+
+          if (!canSpeak) {
+            const words = step.text.split(/\s+/).length;
+            const ms = Math.max(3200, Math.round(((words / 2.2) * 1000) / playbackRate));
+            stepTimerRef.current = window.setTimeout(() => runStep(qIdx + 1), ms);
+            return;
+          }
+
+          const utter = new SpeechSynthesisUtterance(step.text);
+          const voice = pickVoice(step.lang);
+          utter.lang = voice?.lang ?? (step.lang === 'hi' ? 'hi-IN' : 'en-IN');
+          if (voice) utter.voice = voice;
+          utter.rate = Math.max(0.75, Math.min(1.5, playbackRate * (step.lang === 'hi' ? 0.94 : 0.98)));
+          utter.pitch = 1.0;
+          activeUtterRef.current = utter;
+
+          let settled = false;
+          const finishStep = (extraPauseMs: number) => {
+            if (settled || runTokenRef.current !== myToken) return;
+            settled = true;
+            activeUtterRef.current = null;
+            if (stepTimerRef.current !== null) window.clearTimeout(stepTimerRef.current);
+            stepTimerRef.current = window.setTimeout(() => runStep(qIdx + 1), extraPauseMs);
+          };
+
+          utter.onend = () => finishStep(350);
+          utter.onerror = () => {
+            const fallbackMs = Math.max(3500, Math.round((step.text.split(/\s+/).length / 2.4) * 1000));
+            stepTimerRef.current = window.setTimeout(() => finishStep(250), fallbackMs);
+          };
+
+          if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+          window.speechSynthesis.speak(utter);
+        };
+
+        runStep(0);
+      };
+
+      const runStudioClip = (langIdx: number) => {
         if (runTokenRef.current !== myToken) return;
-        if (qIdx >= queue.length) {
+        if (langIdx >= langSequence.length) {
           advanceChapterAfterPause();
           return;
         }
+        const curLang = langSequence[langIdx];
+        setActiveLangSpeaking(curLang);
+        setActiveSegmentIdx(0);
 
-        const step = queue[qIdx];
-        setActiveSegmentIdx(step.segmentIndex);
-        setActiveLangSpeaking(step.lang);
-        setChapterProgress(qIdx / Math.max(queue.length, 1));
-
-        // Reading-time fallback if muted or speechSynthesis unavailable
-        if (!canSpeak) {
-          const words = step.text.split(/\s+/).length;
-          const ms = Math.max(3200, Math.round((words / 2.2) * 1000 / playbackRate));
-          stepTimerRef.current = window.setTimeout(() => runStep(qIdx + 1), ms);
+        if (isMuted) {
+          runSpeechFallback(langIdx);
           return;
         }
 
-        const utter = new SpeechSynthesisUtterance(step.text);
-        const voice = pickVoice(step.lang);
-        utter.lang = voice?.lang ?? (step.lang === 'hi' ? 'hi-IN' : 'en-IN');
-        if (voice) utter.voice = voice;
-        // Clear, comfortable narration speed
-        utter.rate = Math.max(0.75, Math.min(1.5, playbackRate * (step.lang === 'hi' ? 0.94 : 0.98)));
-        utter.pitch = 1.0;
+        const audio = new Audio(getIntroVoiceoverUrl(chapIdx, curLang));
+        audio.preload = 'auto';
+        audio.playbackRate = Math.max(0.75, Math.min(1.5, playbackRate));
+        activeAudioRef.current = audio;
 
-        // Retain reference so Chromium does not garbage-collect the utterance before onend fires
-        activeUtterRef.current = utter;
+        const segLengths = chapter.segments.map((s) =>
+          Math.max(1, (curLang === 'hi' ? s.hi : s.en).length),
+        );
+        const totalChars = segLengths.reduce((a, b) => a + b, 0);
 
-        let settled = false;
-        const finishStep = (extraPauseMs: number) => {
-          if (settled || runTokenRef.current !== myToken) return;
-          settled = true;
-          activeUtterRef.current = null;
-          if (stepTimerRef.current !== null) {
-            window.clearTimeout(stepTimerRef.current);
-            stepTimerRef.current = null;
+        audio.ontimeupdate = () => {
+          if (runTokenRef.current !== myToken || !audio.duration) return;
+          const localT = Math.min(1, audio.currentTime / audio.duration);
+          setChapterProgress((langIdx + localT) / Math.max(langSequence.length, 1));
+          let acc = 0;
+          for (let i = 0; i < segLengths.length; i += 1) {
+            acc += segLengths[i] / totalChars;
+            if (localT <= acc || i === segLengths.length - 1) {
+              setActiveSegmentIdx(i);
+              break;
+            }
           }
-          setChapterProgress((qIdx + 1) / Math.max(queue.length, 1));
-          stepTimerRef.current = window.setTimeout(() => runStep(qIdx + 1), extraPauseMs);
         };
 
-        utter.onend = () => finishStep(step.lang === 'en' && mode === 'both' ? 350 : 420);
-        utter.onerror = () => {
-          if (settled || runTokenRef.current !== myToken) return;
-          if (stepTimerRef.current !== null) {
-            window.clearTimeout(stepTimerRef.current);
-            stepTimerRef.current = null;
-          }
-          // Graceful fallback wait so caption remains readable even if a voice pack fails
-          const fallbackMs = Math.max(3500, Math.round((step.text.split(/\s+/).length / 2.4) * 1000));
-          stepTimerRef.current = window.setTimeout(() => finishStep(250), fallbackMs);
+        audio.onended = () => {
+          if (runTokenRef.current !== myToken) return;
+          activeAudioRef.current = null;
+          setChapterProgress((langIdx + 1) / Math.max(langSequence.length, 1));
+          stepTimerRef.current = window.setTimeout(() => runStudioClip(langIdx + 1), 400);
         };
 
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-        }
-        window.speechSynthesis.speak(utter);
+        audio.onerror = () => {
+          if (runTokenRef.current !== myToken) return;
+          activeAudioRef.current = null;
+          runSpeechFallback(langIdx);
+        };
 
-        // Hard safety fallback only if browser never emits onend and stops speaking
-        stepTimerRef.current = window.setTimeout(() => {
-          if (!settled && runTokenRef.current === myToken && !window.speechSynthesis.speaking) {
-            finishStep(250);
-          }
-        }, 60000);
+        void audio.play().catch(() => {
+          if (runTokenRef.current !== myToken) return;
+          activeAudioRef.current = null;
+          runSpeechFallback(langIdx);
+        });
       };
 
-      // Small delay after cancel() avoids a Chromium bug where the first utterance is dropped or clipped
-      stepTimerRef.current = window.setTimeout(() => runStep(0), canSpeak ? 80 : 0);
+      runStudioClip(0);
     },
     [cancelPlayback, clearTimers],
   );

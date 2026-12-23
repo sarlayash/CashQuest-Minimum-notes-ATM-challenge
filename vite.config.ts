@@ -90,6 +90,20 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: /\.mp3$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'voiceover-audio-cache',
+                expiration: {
+                  maxEntries: 50,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
         devOptions: {

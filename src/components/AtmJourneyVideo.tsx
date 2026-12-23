@@ -14,75 +14,12 @@ import {
   exportCartoonAtmVideo,
 } from '../lib/videoExport';
 import { soundEngine } from '../lib/sound';
+import {
+  JOURNEY_SCENES,
+  getJourneyVoiceoverUrl,
+  getLangPairOrder,
+} from '../lib/voiceoverAssets';
 import { VideoDownloadMenu } from './VideoDownloadMenu';
-
-interface JourneyScene {
-  id: number;
-  titleEn: string;
-  titleHi: string;
-  en: string;
-  hi: string;
-  tip: string;
-}
-
-const JOURNEY_SCENES: JourneyScene[] = [
-  {
-    id: 0,
-    titleEn: '1. Arrive & Check Surroundings',
-    titleHi: '1. पहुँचें और आसपास जाँच करें',
-    en: 'Aarav arrives at a well-lit bank ATM and quickly checks the card slot and keypad for any loose attachments.',
-    hi: 'आरव एक रोशन बैंक ATM पर पहुँचता है और कार्ड स्लॉट तथा कीपैड पर किसी भी ढीली या संदिग्ध वस्तु की जाँच करता है।',
-    tip: 'Always pick well-lit ATMs and avoid booths where strangers crowd behind you.',
-  },
-  {
-    id: 1,
-    titleEn: '2. Insert Debit Card',
-    titleHi: '2. डेबिट कार्ड डालें',
-    en: 'He inserts his EMV chip debit card smoothly into the glowing green slot while keeping his bag secure.',
-    hi: 'वह अपना EMV चिप डेबिट कार्ड चमकते हुए हरे स्लॉट में डालता है और अपने बैग का ध्यान रखता है।',
-    tip: 'Never force a card if the slot feels blocked or unusually tight.',
-  },
-  {
-    id: 2,
-    titleEn: '3. Shield Keypad & Enter PIN',
-    titleHi: '3. कीपैड ढककर PIN दर्ज करें',
-    en: 'Aarav covers the keypad with his free hand before entering his four-digit secret PIN so no camera or bystander can see it.',
-    hi: 'आरव अपना चार अंकों का गुप्त PIN दर्ज करने से पहले दूसरे हाथ से कीपैड ढक लेता है ताकि कोई कैमरा या व्यक्ति देख न सके।',
-    tip: 'Masking the keypad stops both overhead pinhole cameras and shoulder surfing.',
-  },
-  {
-    id: 3,
-    titleEn: '4. Choose Account & Withdrawal Amount',
-    titleHi: '4. खाता और राशि चुनें',
-    en: 'On the ATM screen, he chooses Savings Account and enters two thousand seven hundred and fifty-three rupees for withdrawal.',
-    hi: 'ATM स्क्रीन पर वह सेविंग्स अकाउंट चुनता है और दो हज़ार सात सौ तिरेपन रुपये की निकासी राशि दर्ज करता है।',
-    tip: 'Double-check the digits on screen before pressing Confirm.',
-  },
-  {
-    id: 4,
-    titleEn: '5. Greedy Vault Cassette Processing',
-    titleHi: '5. ग्रीडी वॉल्ट कैसेट प्रोसेसिंग',
-    en: 'Inside the ATM vault, the greedy engine selects the fewest notes possible: one 2000, one 500, one 200, one 50, one 2, and one 1 note.',
-    hi: 'ATM वॉल्ट के अंदर ग्रीडी इंजन सबसे कम नोट चुनता है: एक 2000, एक 500, एक 200, एक 50, एक 2 और एक 1 का नोट।',
-    tip: 'Total dispensed = 6 optimal notes using descending integer division & modulo.',
-  },
-  {
-    id: 5,
-    titleEn: '6. Cash Dispensing & Shutter Opens',
-    titleHi: '6. नकद निकासी और शटर खुलना',
-    en: 'The dispenser shutter slides open with a crisp mechanical sound, and the fresh stack of currency notes glides out into the tray.',
-    hi: 'मशीनी आवाज़ के साथ डिस्पेंसर शटर खुलता है और नोटों की गड्डी धीरे से बाहर ट्रे में आ जाती है।',
-    tip: 'Count cash discreetly right at the tray and avoid waving money openly.',
-  },
-  {
-    id: 6,
-    titleEn: '7. Take Card, Cash & Wait for Reset',
-    titleHi: '7. कार्ड, नकद लें और रीसेट का इंतज़ार करें',
-    en: 'Aarav collects his card, cash, and SMS receipt, then waits until the Welcome screen returns before stepping away safely.',
-    hi: 'आरव अपना कार्ड, नकद और रसीद लेता है, और सुरक्षित जाने से पहले स्क्रीन पर Welcome संदेश आने का इंतज़ार करता है।',
-    tip: 'Never leave until your card is back in hand and the ATM resets.',
-  },
-];
 
 function CartoonSceneSvg({ sceneIdx, stepActive }: { sceneIdx: number; stepActive: boolean }) {
   // Coordinates animate smoothly via CSS transitions based on active sceneIdx
@@ -405,6 +342,7 @@ export function AtmJourneyVideo() {
   const runTokenRef = useRef(0);
   const timerRef = useRef<number | null>(null);
   const activeUtterRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const scene = JOURNEY_SCENES[sceneIdx] ?? JOURNEY_SCENES[0];
 
@@ -413,6 +351,15 @@ export function AtmJourneyVideo() {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
+    }
+    if (activeAudioRef.current) {
+      try {
+        activeAudioRef.current.pause();
+        activeAudioRef.current.src = '';
+      } catch {
+        // ignore
+      }
+      activeAudioRef.current = null;
     }
     activeUtterRef.current = null;
     stopSpeech();
@@ -454,17 +401,7 @@ export function AtmJourneyVideo() {
         else if (idx === 6) soundEngine.atmCardReturn();
       }
 
-      const queue: Array<{ lang: 'en' | 'hi'; text: string }> =
-        mode === 'en'
-          ? [{ lang: 'en', text: current.en }]
-          : mode === 'hi'
-            ? [{ lang: 'hi', text: current.hi }]
-            : [
-                { lang: 'en', text: current.en },
-                { lang: 'hi', text: current.hi },
-              ];
-
-      const canSpeak = !isMuted && typeof window !== 'undefined' && 'speechSynthesis' in window;
+      const langSequence = getLangPairOrder(mode);
 
       const advanceScene = () => {
         if (runTokenRef.current !== myToken) return;
@@ -479,26 +416,24 @@ export function AtmJourneyVideo() {
         }, 650);
       };
 
-      const runStep = (qIdx: number) => {
+      const runSpeechFallback = (qIdx: number) => {
         if (runTokenRef.current !== myToken) return;
-        if (qIdx >= queue.length) {
-          advanceScene();
-          return;
-        }
-        const item = queue[qIdx];
-        setSpeakingLang(item.lang);
+        const lang = langSequence[qIdx];
+        const text = lang === 'en' ? current.en : current.hi;
+        const canSpeak = !isMuted && typeof window !== 'undefined' && 'speechSynthesis' in window;
+        setSpeakingLang(lang);
 
         if (!canSpeak) {
-          const ms = Math.max(3600, item.text.split(/\s+/).length * 380);
-          timerRef.current = window.setTimeout(() => runStep(qIdx + 1), ms);
+          const ms = Math.max(3600, text.split(/\s+/).length * 380);
+          timerRef.current = window.setTimeout(() => runStudioClip(qIdx + 1), ms);
           return;
         }
 
-        const utter = new SpeechSynthesisUtterance(item.text);
-        const voice = pickVoice(item.lang);
-        utter.lang = voice?.lang ?? (item.lang === 'hi' ? 'hi-IN' : 'en-IN');
+        const utter = new SpeechSynthesisUtterance(text);
+        const voice = pickVoice(lang);
+        utter.lang = voice?.lang ?? (lang === 'hi' ? 'hi-IN' : 'en-IN');
         if (voice) utter.voice = voice;
-        utter.rate = item.lang === 'hi' ? 0.94 : 0.98;
+        utter.rate = lang === 'hi' ? 0.94 : 0.98;
         activeUtterRef.current = utter;
 
         let settled = false;
@@ -507,28 +442,60 @@ export function AtmJourneyVideo() {
           settled = true;
           activeUtterRef.current = null;
           if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-          timerRef.current = window.setTimeout(() => runStep(qIdx + 1), 350);
+          timerRef.current = window.setTimeout(() => runStudioClip(qIdx + 1), 350);
         };
         utter.onend = done;
         utter.onerror = () => {
           timerRef.current = window.setTimeout(done, 4200);
         };
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-        }
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
         window.speechSynthesis.speak(utter);
 
-        // Generous safety fallback if browser never emits onend and speech already finished
         timerRef.current = window.setTimeout(() => {
           if (!settled && runTokenRef.current === myToken && !window.speechSynthesis.speaking) {
             done();
           }
-        }, Math.max(12000, item.text.split(/\s+/).length * 800));
+        }, Math.max(12000, text.split(/\s+/).length * 800));
+      };
+
+      const runStudioClip = (qIdx: number) => {
+        if (runTokenRef.current !== myToken) return;
+        if (qIdx >= langSequence.length) {
+          advanceScene();
+          return;
+        }
+        const curLang = langSequence[qIdx];
+        setSpeakingLang(curLang);
+
+        if (isMuted) {
+          runSpeechFallback(qIdx);
+          return;
+        }
+
+        const audio = new Audio(getJourneyVoiceoverUrl(idx, curLang));
+        audio.preload = 'auto';
+        activeAudioRef.current = audio;
+
+        audio.onended = () => {
+          if (runTokenRef.current !== myToken) return;
+          activeAudioRef.current = null;
+          timerRef.current = window.setTimeout(() => runStudioClip(qIdx + 1), 350);
+        };
+        audio.onerror = () => {
+          if (runTokenRef.current !== myToken) return;
+          activeAudioRef.current = null;
+          runSpeechFallback(qIdx);
+        };
+        void audio.play().catch(() => {
+          if (runTokenRef.current !== myToken) return;
+          activeAudioRef.current = null;
+          runSpeechFallback(qIdx);
+        });
       };
 
       // Give dispensing sound a short lead before narration starts on Scene 5
-      const leadDelay = idx === 5 && !isMuted ? 1200 : canSpeak ? 90 : 0;
-      timerRef.current = window.setTimeout(() => runStep(0), leadDelay);
+      const leadDelay = idx === 5 && !isMuted ? 1100 : 80;
+      timerRef.current = window.setTimeout(() => runStudioClip(0), leadDelay);
     },
     [stopAll],
   );
